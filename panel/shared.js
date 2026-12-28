@@ -2,18 +2,82 @@
 
 const EN = require('../i18n/en');
 const ZH = require('../i18n/zh');
+const VI = require('../i18n/vi');
 const { detectEditorLanguage, resolveLanguage, translate } = require('../lib/i18n');
-const { normalizeSavedToolProfiles, normalizeToolProfile } = require('../lib/tool-profiles');
 const { localizeToolDescription } = require('./tool-description-i18n');
 
 const PKG = 'funplay-cocos-mcp';
-const DICTIONARIES = { en: EN, zh: ZH };
+const DICTIONARIES = { en: EN, zh: ZH, vi: VI };
 const AUTHOR_EMAIL = '3256714392@qq.com';
 const QQ_GROUP = '1108522331';
 
-function request(message, ...args) {
-  return Editor.Message.request(PKG, message, ...args);
+function getEditorHost() {
+  if (typeof Editor !== 'undefined' && Editor) {
+    return Editor;
+  }
+  return global.Editor;
 }
+
+function request(message, ...args) {
+  const editor = getEditorHost();
+  if (editor && editor.Message && typeof editor.Message.request === 'function') {
+    return editor.Message.request(PKG, message, ...args);
+  }
+  if (editor && editor.Ipc && typeof editor.Ipc.sendToMain === 'function') {
+    return new Promise((resolve, reject) => {
+      editor.Ipc.sendToMain(`${PKG}:${message}`, ...args, (error, result) => {
+        if (error) {
+          reject(error instanceof Error ? error : new Error(String(error)));
+          return;
+        }
+        resolve(result);
+      });
+    });
+  }
+  return Promise.reject(new Error('No compatible Cocos Editor IPC/Message bridge is available.'));
+}
+
+function adaptTemplateForCocos2x(template) {
+  return String(template || '')
+    .replace(/<ui-select\b/g, '<select class="mcp-native-select"')
+    .replace(/<\/ui-select>/g, '</select>')
+    .replace(/<ui-textarea\b/g, '<textarea class="mcp-native-textarea"')
+    .replace(/<\/ui-textarea>/g, '</textarea>');
+}
+
+const COCOS_2X_STYLE_PATCH = `
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: #2f2f2f;
+  color: #dcdcdc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.mcp-native-select,
+.mcp-native-textarea {
+  background: #222;
+  color: #e6e6e6;
+  border: 1px solid #555;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  box-sizing: border-box;
+  min-height: 26px;
+}
+.mcp-native-textarea {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  font-family: monospace;
+}
+.mcp-native-select:disabled,
+.mcp-native-textarea:disabled {
+  opacity: 0.55;
+}
+`;
 
 function statusMarkup() {
   return `
@@ -209,9 +273,10 @@ function settingsTemplate() {
         <div class="settings-grid">
           <label class="form-row"><span data-i18n="settings.language">Language</span>
             <ui-select id="languageSelect">
-              <option value="auto">Auto / 跟随 Cocos Creator</option>
-              <option value="zh">中文</option>
+              <option value="vi">Tiếng Việt</option>
+              <option value="auto">Auto / Theo Cocos Creator</option>
               <option value="en">English</option>
+              <option value="zh">中文</option>
             </ui-select>
           </label>
         </div>
@@ -1181,30 +1246,61 @@ const SELECTORS = {
 };
 
 function createPanel(mode) {
-  return Editor.Panel.define({
-    template: templateForMode(mode) + noticeMarkup(),
+  const editor = getEditorHost();
+  const isCocos2xPanel = Boolean(
+    editor &&
+    editor.Panel &&
+    typeof editor.Panel.define !== 'function' &&
+    typeof editor.Panel.extend === 'function'
+  );
+  const rawTemplate = templateForMode(mode) + noticeMarkup();
+  const methods = createMethods(mode);
+
+  const onReady = function () {
+    if (isCocos2xPanel) {
+      const root = this.shadowRoot || this;
+      const refs = {};
+      for (const [key, selector] of Object.entries(SELECTORS)) {
+        refs[key] = this[`$${key}`] || (root && typeof root.querySelector === 'function' ? root.querySelector(selector) : null);
+      }
+      this.$ = refs;
+    }
+    this.mode = mode;
+    this.state = null;
+    this.skillDiffs = {};
+    this.detectedLanguage = detectEditorLanguage(getEditorHost());
+    this.language = 'vi';
+    this.applyStaticTranslations();
+    this.setText('contactEmailText', AUTHOR_EMAIL);
+    this.setText('contactGroupText', QQ_GROUP);
+    this.bindEvents();
+    this.refresh()
+      .then(() => {
+        if (mode === 'dashboard' || mode === 'settings') {
+          return this.autoCheckUpdates();
+        }
+        return null;
+      })
+      .catch((error) => this.showNotice(this.t('errors.refresh_failed', { error: error.message }), 'error'));
+  };
+
+  if (isCocos2xPanel) {
+    return editor.Panel.extend({
+      template: adaptTemplateForCocos2x(rawTemplate),
+      style: `${STYLE}\n${COCOS_2X_STYLE_PATCH}`,
+      $: SELECTORS,
+      ...methods,
+      ready: onReady,
+      close() { this.dismissNotice(); },
+    });
+  }
+
+  return editor.Panel.define({
+    template: rawTemplate,
     style: STYLE,
     $: SELECTORS,
-    methods: createMethods(mode),
-    ready() {
-      this.mode = mode;
-      this.state = null;
-      this.skillDiffs = {};
-      this.detectedLanguage = detectEditorLanguage(global.Editor);
-      this.language = resolveLanguage('auto', this.detectedLanguage);
-      this.applyStaticTranslations();
-      this.setText('contactEmailText', AUTHOR_EMAIL);
-      this.setText('contactGroupText', QQ_GROUP);
-      this.bindEvents();
-      this.refresh()
-        .then(() => {
-          if (mode === 'dashboard' || mode === 'settings') {
-            return this.autoCheckUpdates();
-          }
-          return null;
-        })
-        .catch((error) => this.showNotice(this.t('errors.refresh_failed', { error: error.message }), 'error'));
-    },
+    methods,
+    ready: onReady,
     close() { this.dismissNotice(); },
   });
 }
@@ -1364,9 +1460,14 @@ function createMethods(mode) {
       if (element) element.hidden = Boolean(hidden);
     },
     setControlValue(key, value) {
-      if (this.$[key]) {
-        this.$[key].value = value;
+      const element = this.$ && this.$[key];
+      if (!element) {
+        return;
       }
+      if (typeof value === 'boolean' && (element.tagName === 'UI-CHECKBOX' || 'checked' in element)) {
+        element.checked = value;
+      }
+      element.value = value;
     },
     formatList(value) {
       return Array.isArray(value) ? value.join('\n') : '';
@@ -1740,6 +1841,7 @@ function createMethods(mode) {
         entries: tools.length,
         enabled: toolCatalog.filter((tool) => tool.enabled).length,
         total: toolCatalog.length,
+        source: hasOverrides ? this.t('tools.with_overrides') : this.t('tools.default_list'),
       });
       const estimate = Number.isFinite(estimatedToolTokens)
         ? this.t('tools.token_estimate', { tokens: estimatedToolTokens }) : '';
@@ -1749,13 +1851,40 @@ function createMethods(mode) {
       this.$.toolSummary.textContent = [summary, estimate].filter(Boolean).join(' · ') + '\n' + hint;
     },
     normalizeToolProfile(profile) {
-      if (!String(profile && profile.name || '').trim()) {
+      const name = String(profile && profile.name || '').trim();
+      if (!name) {
         throw new Error(this.t('tools.profile_name_required'));
       }
-      return normalizeToolProfile(profile);
+      const profileMode = String(profile.toolProfile || 'core').toLowerCase();
+      return {
+        name: name.slice(0, 80),
+        toolProfile: ['lite', 'full', 'custom'].includes(profileMode) ? profileMode : 'core',
+        enabledToolCategories: this.parseList(profile.enabledToolCategories).map((item) => item.toLowerCase()),
+        disabledToolCategories: this.parseList(profile.disabledToolCategories).map((item) => item.toLowerCase()),
+        enabledTools: this.parseList(profile.enabledTools),
+        disabledTools: this.parseList(profile.disabledTools),
+        updatedAt: profile.updatedAt || new Date().toISOString(),
+      };
     },
     normalizeToolProfiles(value) {
-      return normalizeSavedToolProfiles(value);
+      const result = [];
+      const seen = new Set();
+      (Array.isArray(value) ? value : []).forEach((profile) => {
+        try {
+          const normalized = this.normalizeToolProfile(profile);
+          const key = normalized.name.toLowerCase();
+          const existing = result.findIndex((item) => item.name.toLowerCase() === key);
+          if (existing >= 0) {
+            result[existing] = normalized;
+          } else if (!seen.has(key)) {
+            seen.add(key);
+            result.push(normalized);
+          }
+        } catch (error) {
+          // Backend validation repeats this; malformed imported entries are ignored in the panel.
+        }
+      });
+      return result.sort((left, right) => left.name.localeCompare(right.name));
     },
     getSavedToolProfiles() {
       const config = this.state && this.state.config ? this.state.config : {};
@@ -2218,7 +2347,14 @@ function createMethods(mode) {
       return normalized.slice(0, 3).toUpperCase() || this.t('activity.log_badge');
     },
     getControlValue(key, fallback) {
-      return this.$[key] ? this.$[key].value : fallback;
+      const element = this.$ && this.$[key];
+      if (!element) {
+        return fallback;
+      }
+      if (element.tagName === 'UI-CHECKBOX' && typeof element.checked === 'boolean') {
+        return element.checked;
+      }
+      return element.value;
     },
     collectConfig() {
       const state = this.state || {};

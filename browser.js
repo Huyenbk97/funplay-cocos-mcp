@@ -1,10 +1,20 @@
 'use strict';
 
+// Creator 2.4.x reloads this file when the package changes, but keeps its lib modules in
+// the require cache. Drop them, so that an update does not run old and new code together.
+if (global.Editor && !Editor.Message && Editor.Ipc) {
+  const libRoot = require('path').join(__dirname, 'lib') + require('path').sep;
+  for (const id of Object.keys(require.cache)) {
+    if (id.startsWith(libRoot)) delete require.cache[id];
+  }
+}
+
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { serverUrl, projectContext, withContextSchema } = require('./lib/project-context');
+const { callSceneScript, isCocos2x } = require('./lib/cocos-adapter');
 const manifest = require('./package.json');
 const { getServerName, formatTargetPreview, buildTargets, configureTarget, getTargetStatuses } = require('./lib/client-config');
 const { readOptionalText, writeTextIfUnchanged } = require('./lib/atomic-file');
@@ -17,10 +27,10 @@ const {
   getCocosVersion,
   hasRuntimeConfigChanges,
   normalizeHost,
-  normalizeProfile,
 } = require('./lib/config');
 const { McpServer } = require('./lib/server');
 const { createToolRegistry } = require('./lib/tool-registry');
+const { normalizeProfile } = require('./lib/tool-profiles');
 const { ResourceProvider } = require('./lib/resources');
 const { PromptProvider } = require('./lib/prompts');
 const { InteractionLog } = require('./lib/interaction-log');
@@ -83,12 +93,16 @@ class ExtensionService {
     }
     if (this.config && this.config.enableConsoleLogging === false) return;
     const output = `${LOG_PREFIX} ${message}`;
+    const useEditorConsole = isCocos2x(global.Editor);
     if (level === 'error') {
-      console.error(output);
+      if (useEditorConsole && typeof Editor.error === 'function') Editor.error(output);
+      else console.error(output);
     } else if (level === 'warn') {
-      console.warn(output);
+      if (useEditorConsole && typeof Editor.warn === 'function') Editor.warn(output);
+      else console.warn(output);
     } else {
-      console.log(output);
+      if (useEditorConsole && typeof Editor.log === 'function') Editor.log(output);
+      else console.log(output);
     }
   }
 
@@ -124,9 +138,19 @@ class ExtensionService {
       throw new Error('Editor.Panel.open is unavailable in this Cocos extension host.');
     }
     const normalized = String(panelName || 'default').trim();
-    const panelId = !normalized || normalized === 'default'
+    let panelId = !normalized || normalized === 'default'
       ? EXTENSION_NAME
       : `${EXTENSION_NAME}.${normalized}`;
+    // Cocos Creator 2.4.x đăng ký panel "default" dưới id "<pkg>.default" khi khai báo trong "panels".
+    if (
+      isCocos2x(global.Editor) &&
+      Editor.Package &&
+      typeof Editor.Package.panelInfo === 'function' &&
+      !Editor.Package.panelInfo(panelId) &&
+      Editor.Package.panelInfo(`${EXTENSION_NAME}.default`)
+    ) {
+      panelId = `${EXTENSION_NAME}.default`;
+    }
     return Editor.Panel.open(panelId);
   }
 
@@ -140,17 +164,7 @@ class ExtensionService {
       `profile=${this.config.toolProfile}, autostart=${this.config.autostart}`
     );
     const sceneBridge = {
-      call: async (method, payload) => {
-        if (!global.Editor || !Editor.Message || typeof Editor.Message.request !== 'function') {
-          throw new Error('Editor.Message.request is unavailable in the Cocos extension host.');
-        }
-
-        return await Editor.Message.request('scene', 'execute-scene-script', {
-          name: EXTENSION_NAME,
-          method,
-          args: [payload || {}],
-        });
-      },
+      call: async (method, payload) => await callSceneScript(EXTENSION_NAME, method, payload || {}),
     };
 
     const runtimeContext = () => ({
@@ -269,6 +283,7 @@ class ExtensionService {
   }
 
   getStatus() {
+    this.ensureRuntime();
     const effective = this.getEffectiveServerConnection();
     const fallbackInfo = this.server && this.server.isRunning() && typeof this.server.getPortFallbackInfo === 'function'
       ? this.server.getPortFallbackInfo()
@@ -362,8 +377,8 @@ class ExtensionService {
     return {
       status,
       tools,
-      estimatedToolTokens: estimateToolDefinitionTokens(tools),
       toolCatalog,
+      estimatedToolTokens: estimateToolDefinitionTokens(tools),
       resources,
       prompts,
       recentInteractions: this.interactionLog.list(20),
@@ -544,6 +559,9 @@ class ExtensionService {
 
   async installUpdate(options = {}) {
     this.ensureRuntime();
+    if (manifest['custom-build'] && !options.replaceCustomBuild) {
+      throw new Error('Đây là bản tùy biến (tiếng Việt, hỗ trợ Cocos 2.x). Bản phát hành gốc sẽ ghi đè các phần này, nên cập nhật một chạm đã được tắt. / This is a customized build; the upstream release would overwrite it, so one-click update is off.');
+    }
     let updateInfo = this.lastUpdateInfo;
     if (!updateInfo || !updateInfo.ok || options.forceCheck) {
       await this.checkUpdates({ timeoutMs: options.timeoutMs });
@@ -982,6 +1000,146 @@ class ExtensionService {
 
 const service = new ExtensionService();
 
+function wrapIpcHandler(handler) {
+  return function (event, ...args) {
+    Promise.resolve()
+      .then(() => handler(...args))
+      .then(
+        (result) => {
+          if (event && typeof event.reply === 'function') {
+            event.reply(null, result);
+          }
+        },
+        (error) => {
+          if (event && typeof event.reply === 'function') {
+            event.reply(error instanceof Error ? error.message : String(error));
+          } else {
+            service.log('error', `IPC handler failed: ${error && error.message ? error.message : error}`);
+          }
+        }
+      );
+  };
+}
+
+const extensionMethods = {
+  openPanel(panelName) {
+    return service.openPanel(panelName);
+  },
+  openToolExposurePanel() {
+    return service.openPanel('tool-exposure');
+  },
+  openSettingsPanel() {
+    return service.openPanel('settings');
+  },
+  openProjectSkillsPanel() {
+    return service.openPanel('project-skills');
+  },
+  openContactPanel() {
+    return service.openPanel('contact');
+  },
+  startServer() {
+    return service.startServer();
+  },
+  stopServer() {
+    return service.stopServer();
+  },
+  restartServer() {
+    return service.restartServer();
+  },
+  getStatus() {
+    return service.getStatus();
+  },
+  getPanelState() {
+    return service.getPanelState();
+  },
+  clearRecentActivity() {
+    return service.clearRecentActivity();
+  },
+  saveConfig(config) {
+    return service.saveConfig(config);
+  },
+  listToolsForPanel() {
+    return service.listToolsForPanel();
+  },
+  callToolFromPanel(name, args) {
+    return service.callToolFromPanel(name, args);
+  },
+  getProjectSkillsState(options) {
+    return service.getProjectSkillsState(options);
+  },
+  previewProjectSkillUpdate(options) {
+    return service.previewProjectSkillUpdate(options);
+  },
+  installOrUpdateProjectSkill(options) {
+    return service.installOrUpdateProjectSkill(options);
+  },
+  restoreProjectSkillBackup(options) {
+    return service.restoreProjectSkillBackup(options);
+  },
+  createProjectSkillFromPanel(options) {
+    return service.createProjectSkillFromPanel(options);
+  },
+  revealProjectSkill(target) {
+    return service.revealProjectSkill(target);
+  },
+  checkUpdates() {
+    return service.checkUpdates();
+  },
+  autoCheckUpdates() {
+    return service.autoCheckUpdates({ reason: 'panel' });
+  },
+  installUpdate(options) {
+    return service.installUpdate(options);
+  },
+  installGlobally(options) {
+    return service.installGlobally(options);
+  },
+  openUpdateRelease(url) {
+    return service.openUpdateRelease(url);
+  },
+  readResourceFromPanel(uri) {
+    return service.readResourceFromPanel(uri);
+  },
+  getClientConfig() {
+    return service.getClientConfig();
+  },
+  configureClient(targetId) {
+    return service.configureClient(targetId);
+  },
+};
+
+// Map toàn bộ message Cocos 2.4.x về cùng implementation với Cocos 3.8+.
+const extensionMessages = {
+  'open-panel': wrapIpcHandler((panelName) => extensionMethods.openPanel(panelName)),
+  'open-tool-exposure': wrapIpcHandler(() => extensionMethods.openToolExposurePanel()),
+  'open-settings': wrapIpcHandler(() => extensionMethods.openSettingsPanel()),
+  'open-project-skills': wrapIpcHandler(() => extensionMethods.openProjectSkillsPanel()),
+  'open-contact': wrapIpcHandler(() => extensionMethods.openContactPanel()),
+  'start-server': wrapIpcHandler(() => extensionMethods.startServer()),
+  'stop-server': wrapIpcHandler(() => extensionMethods.stopServer()),
+  'restart-server': wrapIpcHandler(() => extensionMethods.restartServer()),
+  'get-status': wrapIpcHandler(() => extensionMethods.getStatus()),
+  'get-panel-state': wrapIpcHandler(() => extensionMethods.getPanelState()),
+  'clear-recent-activity': wrapIpcHandler(() => extensionMethods.clearRecentActivity()),
+  'save-config': wrapIpcHandler((config) => extensionMethods.saveConfig(config)),
+  'list-tools': wrapIpcHandler(() => extensionMethods.listToolsForPanel()),
+  'call-tool': wrapIpcHandler((name, args) => extensionMethods.callToolFromPanel(name, args)),
+  'get-project-skills-state': wrapIpcHandler((options) => extensionMethods.getProjectSkillsState(options)),
+  'preview-project-skill-update': wrapIpcHandler((options) => extensionMethods.previewProjectSkillUpdate(options)),
+  'install-or-update-project-skill': wrapIpcHandler((options) => extensionMethods.installOrUpdateProjectSkill(options)),
+  'restore-project-skill-backup': wrapIpcHandler((options) => extensionMethods.restoreProjectSkillBackup(options)),
+  'create-project-skill': wrapIpcHandler((options) => extensionMethods.createProjectSkillFromPanel(options)),
+  'reveal-project-skill': wrapIpcHandler((target) => extensionMethods.revealProjectSkill(target)),
+  'check-updates': wrapIpcHandler(() => extensionMethods.checkUpdates()),
+  'auto-check-updates': wrapIpcHandler(() => extensionMethods.autoCheckUpdates()),
+  'install-update': wrapIpcHandler((options) => extensionMethods.installUpdate(options)),
+  'install-globally': wrapIpcHandler((options) => extensionMethods.installGlobally(options)),
+  'open-update-release': wrapIpcHandler((url) => extensionMethods.openUpdateRelease(url)),
+  'read-resource': wrapIpcHandler((uri) => extensionMethods.readResourceFromPanel(uri)),
+  'get-client-config': wrapIpcHandler(() => extensionMethods.getClientConfig()),
+  'configure-client': wrapIpcHandler((targetId) => extensionMethods.configureClient(targetId)),
+};
+
 module.exports = {
   load() {
     return service.load();
@@ -989,90 +1147,6 @@ module.exports = {
   unload() {
     return service.unload();
   },
-  methods: {
-    openPanel(panelName) {
-      return service.openPanel(panelName);
-    },
-    openToolExposurePanel() {
-      return service.openPanel('tool-exposure');
-    },
-    openSettingsPanel() {
-      return service.openPanel('settings');
-    },
-    openProjectSkillsPanel() {
-      return service.openPanel('project-skills');
-    },
-    openContactPanel() {
-      return service.openPanel('contact');
-    },
-    startServer() {
-      return service.startServer();
-    },
-    stopServer() {
-      return service.stopServer();
-    },
-    restartServer() {
-      return service.restartServer();
-    },
-    getStatus() {
-      return service.getStatus();
-    },
-    getPanelState() {
-      return service.getPanelState();
-    },
-    clearRecentActivity() {
-      return service.clearRecentActivity();
-    },
-    saveConfig(config) {
-      return service.saveConfig(config);
-    },
-    listToolsForPanel() {
-      return service.listToolsForPanel();
-    },
-    callToolFromPanel(name, args) {
-      return service.callToolFromPanel(name, args);
-    },
-    getProjectSkillsState(options) {
-      return service.getProjectSkillsState(options);
-    },
-    previewProjectSkillUpdate(options) {
-      return service.previewProjectSkillUpdate(options);
-    },
-    installOrUpdateProjectSkill(options) {
-      return service.installOrUpdateProjectSkill(options);
-    },
-    restoreProjectSkillBackup(options) {
-      return service.restoreProjectSkillBackup(options);
-    },
-    createProjectSkillFromPanel(options) {
-      return service.createProjectSkillFromPanel(options);
-    },
-    revealProjectSkill(target) {
-      return service.revealProjectSkill(target);
-    },
-    checkUpdates() {
-      return service.checkUpdates();
-    },
-    autoCheckUpdates() {
-      return service.autoCheckUpdates({ reason: 'panel' });
-    },
-    installUpdate(options) {
-      return service.installUpdate(options);
-    },
-    installGlobally(options) {
-      return service.installGlobally(options);
-    },
-    openUpdateRelease(url) {
-      return service.openUpdateRelease(url);
-    },
-    readResourceFromPanel(uri) {
-      return service.readResourceFromPanel(uri);
-    },
-    getClientConfig() {
-      return service.getClientConfig();
-    },
-    configureClient(targetId) {
-      return service.configureClient(targetId);
-    },
-  },
+  methods: extensionMethods,
+  messages: extensionMessages,
 };

@@ -119,13 +119,134 @@ const ZH_TOOL_DESCRIPTIONS = {
   capture_preview_screenshot: '截取预览或模拟器窗口，并以 MCP 图片数据返回。仅在需要游戏或预览输出的视觉证明时使用。',
 };
 
+const VI_PROFILE_LABELS = {
+  primary: 'Chính',
+  compat: 'Tương thích',
+  specialist: 'Chuyên biệt',
+  core: 'Cốt lõi',
+};
+
+const VI_TOOL_DESCRIPTIONS = {
+  execute_javascript: 'Chạy JavaScript trong ngữ cảnh Scene hoặc Editor. Dùng context="scene" để soi và chỉnh sửa scene/runtime trực tiếp; dùng context="editor" để gọi Editor API, thao tác asset-db, điều phối MCP và tự động hóa nâng cao.',
+  execute_scene_script: 'Chạy JavaScript trong ngữ cảnh scene Cocos hiện tại. Nên ưu tiên dùng execute_javascript với context="scene".',
+  execute_editor_script: 'Chạy JavaScript trong ngữ cảnh Cocos Editor. Nên ưu tiên dùng execute_javascript với context="editor".',
+  get_editor_state: 'Trả về trạng thái tổng quan của Editor gồm thông tin dự án, trạng thái MCP server, mục đang chọn và các cửa sổ Electron.',
+  get_tool_catalog: 'Liệt kê toàn bộ MCP tool tích hợp kèm profile, nhóm và trạng thái bật/tắt hiện tại.',
+  check_for_updates: 'Kiểm tra bản phát hành mới nhất của Funplay Cocos MCP trên GitHub.',
+  check_asset_ready: 'Kiểm tra trạng thái sẵn sàng của AssetDB và xác minh danh tính UUID/URL đã import của tài nguyên.',
+  get_selection: 'Trả về node và asset hiện đang được chọn trong Cocos Editor.',
+  list_project_instructions: 'Liệt kê các file hướng dẫn AI và project skill cục bộ của client đang chọn.',
+  read_project_instruction: 'Đọc file hướng dẫn AI của dự án như AGENTS.md, CLAUDE.md hoặc SKILL.md.',
+  write_project_instruction: 'Tạo hoặc cập nhật file hướng dẫn AI trong dự án Cocos.',
+  create_project_skill: 'Tạo project skill mới trong thư mục skill của client đã chọn.',
+  create_cocos_mcp_project_skill: 'Cài đặt bộ Funplay Cocos MCP workflow skill khuyến nghị cho client đã chọn.',
+  set_selection: 'Chọn hoặc bỏ chọn một node hoặc asset trong Cocos Editor.',
+  get_scene_info: 'Trả về bản tóm tắt cấu trúc của scene đang mở.',
+  get_hierarchy: 'Trả về cây phân cấp node của scene hiện tại hoặc từ một đường dẫn node chỉ định.',
+  find_nodes: 'Tìm node trong scene theo tên chính xác, đường dẫn hoặc tên component.',
+  inspect_node: 'Kiểm tra chi tiết một node theo đường dẫn, uuid hoặc tên.',
+  create_node: 'Tạo một node mới trong scene hiện tại hoặc dưới node cha chỉ định.',
+  delete_node: 'Xóa một node theo đường dẫn, uuid hoặc tên.',
+  set_node_transform: 'Cập nhật vị trí, góc xoay, tỷ lệ scale hoặc trạng thái active của node.',
+  get_project_info: 'Trả về đường dẫn dự án, phiên bản Cocos và cấu hình MCP server hiện tại.',
+  save_current_scene: 'Lưu scene hiện đang mở trong Cocos Editor.',
+  open_build_panel: 'Mở bảng Build của Cocos Creator.',
+  get_build_status: 'Kiểm tra tiến độ và log của tác vụ build theo task ID.',
+  get_build_config: 'Đọc và kiểm tra cấu hình build của dự án.',
+  build_project: 'Khởi chạy tác vụ build dự án qua Cocos Builder.',
+  save_build_config: 'Lưu cấu hình cho tác vụ build hiện có.',
+  get_preview_mode: 'Xem chế độ Preview hiện tại và URL preview (nếu chạy trên trình duyệt).',
+  set_preview_mode: 'Đổi chế độ Preview (trình duyệt, Game View hoặc giả lập).',
+  run_project_preview: 'Chạy thử dự án trong trình duyệt, Game View hoặc giả lập.',
+  get_editor_preference: 'Đọc thiết lập tùy chọn của Cocos Editor qua Editor.Profile.',
+  set_editor_preference: 'Ghi thiết lập tùy chọn của Cocos Editor qua Editor.Profile.',
+  broadcast_editor_message: 'Gửi hoặc phát sóng thông điệp IPC/Message trong Cocos Editor.',
+  create_scene: 'Tạo một scene mới (rỗng hoặc sao chép scene hiện tại) vào thư mục assets.',
+  list_scenes: 'Liệt kê toàn bộ file scene (.fire / .scene) trong dự án.',
+  open_scene: 'Mở một scene trong Cocos Creator theo uuid, db url hoặc đường dẫn.',
+  list_prefabs: 'Liệt kê toàn bộ Prefab trong dự án.',
+  inspect_prefab: 'Kiểm tra thông tin, metadata và các tham chiếu UUID bên trong Prefab.',
+  validate_prefab_references: 'Kiểm tra tính hợp lệ của các tham chiếu UUID trong Prefab qua asset-db.',
+  duplicate_prefab: 'Nhân bản một Prefab sang đường dẫn mới mà không trùng UUID.',
+  edit_prefab_json: 'Chỉnh sửa trực tiếp dữ liệu JSON của Prefab và kiểm tra lại tham chiếu.',
+  create_prefab_from_node: 'Tạo file Prefab mới từ một node đang có trong scene.',
+  create_prefab_instance: 'Tạo và xác minh một Prefab instance liên kết trong scene.',
+  inspect_prefab_instance: 'Kiểm tra node trong scene có liên kết Prefab hay không cùng metadata.',
+  apply_prefab_instance: 'Áp dụng các thay đổi của Prefab instance trong scene ngược về file Prefab gốc.',
+  revert_prefab_instance: 'Hoàn tác Prefab instance trong scene về trạng thái file Prefab gốc.',
+  instantiate_prefab: 'Khởi tạo một Prefab vào scene hiện tại theo UUID.',
+  run_scene_asset: 'Nạp trực tiếp một scene asset theo UUID vào runtime scene hiện tại.',
+  list_assets: 'Truy vấn danh sách tài nguyên trong dự án theo pattern hoặc loại asset.',
+  inspect_asset: 'Xem thông tin asset-db, metadata và nội dung tài nguyên theo UUID hoặc đường dẫn.',
+  open_asset: 'Mở tài nguyên trong Cocos Creator theo UUID, db url hoặc đường dẫn.',
+  delete_asset: 'Xóa tài nguyên khỏi asset-db theo UUID, db url hoặc đường dẫn.',
+  select_asset: 'Chọn một tài nguyên trong bảng Assets của Cocos Editor.',
+  inspect_asset_dependencies: 'Kiểm tra các phụ thuộc dạng UUID được tham chiếu bên trong một asset.',
+  validate_asset_dependencies: 'Xác minh các phụ thuộc UUID của một asset hoặc toàn dự án.',
+  get_editor_selection: 'Lấy danh sách node và asset đang được chọn trong Editor.',
+  list_components: 'Liệt kê các component đang gắn trên một node.',
+  inspect_component: 'Xem chi tiết thuộc tính của một component trên node.',
+  add_component: 'Gắn thêm component vào node theo tên lớp.',
+  remove_component: 'Gỡ bỏ component khỏi node theo tên hoặc chỉ số.',
+  set_component_property: 'Gán giá trị thuộc tính của component theo đường dẫn dấu chấm.',
+  reset_component_property: 'Đặt lại hoặc xóa giá trị thuộc tính của component.',
+  create_canvas: 'Tạo node Canvas mới trong scene.',
+  create_label: 'Tạo node UI Label dưới node cha chỉ định.',
+  create_button: 'Tạo node UI Button kèm Label con.',
+  create_sprite: 'Tạo node UI Sprite và gắn SpriteFrame (nếu truyền UUID).',
+  list_cameras: 'Liệt kê tất cả component Camera trong scene hiện tại.',
+  create_camera: 'Tạo node Camera mới trong scene.',
+  set_camera_properties: 'Chỉnh sửa thuộc tính của Camera (priority, visibility, fov, orthoHeight...).',
+  list_animations: 'Liệt kê các component Animation trong scene hoặc dưới node chỉ định.',
+  add_animation_clip: 'Thêm AnimationClip vào component Animation của node.',
+  play_animation: 'Phát một animation clip trên node.',
+  stop_animation: 'Dừng animation đang phát trên node.',
+  read_file: 'Đọc nội dung một tệp trong thư mục dự án Cocos.',
+  get_file_snippet: 'Đọc một đoạn mã ngắn quanh số dòng chỉ định trong tệp.',
+  write_file: 'Ghi hoặc ghi đè tệp trong thư mục dự án Cocos.',
+  replace_in_file: 'Tìm và thay thế văn bản trong tệp.',
+  search_files: 'Tìm kiếm tệp trong dự án theo mẫu wildcard.',
+  list_directory: 'Liệt kê tệp và thư mục con bên trong thư mục dự án.',
+  exists: 'Kiểm tra tệp hoặc thư mục có tồn tại hay không.',
+  refresh_assets: 'Làm mới cơ sở dữ liệu tài nguyên (asset-db) cho tệp hoặc thư mục assets.',
+  run_script_diagnostics: 'Chạy kiểm tra lỗi TypeScript (no-emit) cho dự án Cocos hiện tại.',
+  get_recent_logs: 'Xem log hoạt động MCP gần đây và phần cuối các file log dự án.',
+  search_project_logs: 'Tìm kiếm chuỗi hoặc regex trong các file log của dự án Cocos.',
+  clear_logs: 'Xóa bộ nhớ đệm log MCP (và có thể cắt gọn file log dự án khi xác nhận).',
+  validate_scene: 'Kiểm tra tổng thể scene hiện tại, trạng thái runtime, lỗi TS và log gần nhất.',
+  get_performance_snapshot: 'Đo số lượng node, component, UI, độ sâu cây node, bộ nhớ và cảnh báo hiệu năng của scene.',
+  get_runtime_state: 'Lấy trạng thái chạy/tạm dừng hiện tại của Game View preview.',
+  pause_runtime: 'Tạm dừng Game View preview đang chạy.',
+  resume_runtime: 'Tiếp tục Game View preview đang tạm dừng.',
+  set_time_scale: 'Chỉnh hệ số tốc độ thời gian (timeScale) của scheduler trong scene.',
+  emit_node_event: 'Phát sự kiện tùy chỉnh lên một node trong scene kèm dữ liệu JSON.',
+  simulate_button_click: 'Giả lập bấm nút trên một node có gắn Button.',
+  list_button_click_events: 'Liệt kê danh sách sự kiện clickEvents của một Button.',
+  bind_button_click_event: 'Gắn sự kiện click của Button tới một hàm trên component đích.',
+  invoke_component_method: 'Gọi trực tiếp một phương thức trên component của node.',
+  get_script_diagnostic_context: 'Chạy kiểm tra TypeScript kèm trích đoạn code tại vị trí từng lỗi.',
+  capture_desktop_screenshot: 'Chụp ảnh toàn màn hình máy tính và trả về ảnh PNG.',
+  capture_editor_screenshot: 'Chụp ảnh cửa sổ Cocos Creator Editor hiện tại.',
+  capture_scene_screenshot: 'Chụp ảnh vùng Scene View của Cocos Editor.',
+  capture_game_screenshot: 'Chụp ảnh vùng Game View / GameCanvas.',
+  list_editor_windows: 'Liệt kê các cửa sổ Electron đang mở của Cocos Creator.',
+  simulate_mouse_click: 'Giả lập click chuột mức Electron vào cửa sổ Editor/Preview.',
+  simulate_mouse_drag: 'Giả lập thao tác kéo thả chuột vào cửa sổ Editor/Preview.',
+  simulate_key_press: 'Giả lập nhấn một phím vào cửa sổ Editor/Preview.',
+  simulate_key_combo: 'Giả lập tổ hợp phím (ví dụ Ctrl+S) vào cửa sổ Editor/Preview.',
+  simulate_preview_input: 'Gửi thao tác chuột/phím nhanh tới cửa sổ Preview hoặc giả lập.',
+  capture_preview_screenshot: 'Chụp ảnh cửa sổ Preview hoặc giả lập.',
+};
+
 function localizeToolDescription(tool, language) {
   const description = String(tool && tool.description || '');
-  if (language !== 'zh') {
+  if (language !== 'zh' && language !== 'vi') {
     return description;
   }
 
-  const translated = ZH_TOOL_DESCRIPTIONS[tool && tool.name];
+  const dict = language === 'vi' ? VI_TOOL_DESCRIPTIONS : ZH_TOOL_DESCRIPTIONS;
+  const labels = language === 'vi' ? VI_PROFILE_LABELS : ZH_PROFILE_LABELS;
+  const translated = dict[tool && tool.name];
   if (!translated) {
     return description;
   }
@@ -135,11 +256,13 @@ function localizeToolDescription(tool, language) {
     return translated;
   }
   const profile = profileMatch[1].toLowerCase();
-  const label = ZH_PROFILE_LABELS[profile] || profile;
+  const label = labels[profile] || profile;
   return `[${label}] ${translated}`;
 }
 
 module.exports = {
+  VI_PROFILE_LABELS,
+  VI_TOOL_DESCRIPTIONS,
   ZH_PROFILE_LABELS,
   ZH_TOOL_DESCRIPTIONS,
   localizeToolDescription,

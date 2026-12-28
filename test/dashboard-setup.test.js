@@ -8,6 +8,9 @@ const test = require('node:test');
 const { createPanel } = require('../panel/shared');
 const { buildTargets, configureTarget, getTargetStatuses } = require('../lib/client-config');
 const { BUILT_IN_PROJECT_SKILLS, getProjectSkillsState, updateBuiltInProjectSkill } = require('../lib/project-skills');
+
+// The mocked host is Creator 3.x, which is not offered the 2.x Skill.
+const OFFERED_SKILL_COUNT = BUILT_IN_PROJECT_SKILLS.filter((skill) => skill.engine !== '2.x').length;
 const { SKILL_PLATFORMS } = require('../lib/skill-platforms');
 
 function element(value = '') {
@@ -158,15 +161,15 @@ for (const { id: clientId } of SKILL_PLATFORMS) {
       await panel.configureClientSetup(true);
       assert.equal(getTargetStatuses(config, options).find((item) => item.id === clientId).configured, true);
       const installed = getProjectSkillsState(projectPath, { clientId }).builtIns;
-      assert.equal(installed.length, BUILT_IN_PROJECT_SKILLS.length);
+      assert.equal(installed.length, OFFERED_SKILL_COUNT);
       assert.ok(installed.every((skill) => skill.status === 'current' && skill.manifest.valid));
-      assert.equal(calls.filter((call) => call.name === 'install-or-update-project-skill').length, BUILT_IN_PROJECT_SKILLS.length);
+      assert.equal(calls.filter((call) => call.name === 'install-or-update-project-skill').length, OFFERED_SKILL_COUNT);
       assert.equal(panel.$.clientActionStatus.className, 'action-status success');
       const written = fs.readFileSync(target.configPath, 'utf8');
       if (clientId === 'opencode' || clientId === 'codebuddy') assert.ok(written.startsWith('// preserve preference\n'));
       await panel.configureClientSetup(true);
       assert.equal(fs.readFileSync(target.configPath, 'utf8'), written);
-      assert.equal(calls.filter((call) => call.name === 'install-or-update-project-skill').length, BUILT_IN_PROJECT_SKILLS.length);
+      assert.equal(calls.filter((call) => call.name === 'install-or-update-project-skill').length, OFFERED_SKILL_COUNT);
       assert.equal(panel.$.clientActionStatus.className, 'action-status success');
       assert.equal(panel.configuringClient, false);
       assert.equal(panel.$.configureWithSkillsBtn.disabled, false);

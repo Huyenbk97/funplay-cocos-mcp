@@ -69,6 +69,7 @@ test('both built-in Cocos skills have independent state, manifests, and updates'
       ['cocos-gameplay-scripting', 'missing'],
       ['cocos-performance', 'missing'],
       ['cocos-playable-ads', 'missing'],
+      ['cocos-2x-development', 'missing'],
     ]
   );
 
@@ -232,7 +233,7 @@ test('project skills state lists custom skills and marks both built-in skills', 
   });
 
   const state = getProjectSkillsState(projectPath);
-  assert.equal(state.builtIns.length, 5);
+  assert.equal(state.builtIns.length, 6);
   assert.equal(state.skills.length, 3);
   assert.equal(state.skills.find((skill) => skill.name === 'scene-qa').valid, true);
   assert.deepEqual(

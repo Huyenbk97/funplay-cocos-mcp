@@ -10,14 +10,20 @@ This project follows a simple changelog format inspired by [Keep a Changelog](ht
 
 - Three built-in Skills: `funplay-cocos-gameplay-scripting`, `funplay-cocos-performance` and `funplay-cocos-playable-ads`. Install them from Project Skills, **Configure + Skills**, or `create_cocos_mcp_project_skill` with the new `template` argument.
 - `get_scene_info` and `get_hierarchy` accept `includeTransform: false` for a smaller result.
+- Cocos Creator 2.4.x: a `funplay-cocos-2x-development` Skill, and only the Skills that match the running editor are offered.
+- Cocos Creator 2.4.x: scene edits are recorded in the editor's undo list and mark the scene as modified. `get_build_status`, `get_build_config` and `build_project` use the 2.x Builder and never return the script key or keystore passwords. Log tools also read the editor log.
+- `list_assets` accepts `limit`.
 
 ### Changed
 
+- Cocos Creator 2.4.x: tools that depend on 3.x features are hidden (`pause_runtime`, `resume_runtime`, `set_preview_mode`, `save_build_config`, `run_scene_asset` and the editor preference tools). `open_scene` refuses while the open scene has unsaved changes, and `save_current_scene` waits for the editor.
+- One-click update is off in a build whose `package.json` has `custom-build`.
 - Tool results are sent as compact JSON, and `refs` lists at most 20 entries. `data` is still complete. `validate_scene` no longer includes node transforms in its scene snapshot.
 - `set_node_transform` keeps the current value of any omitted axis. Send an explicit value to reset one.
 
 ### Fixed
 
+- Cocos Creator 2.4.x: `list_scenes`, `list_prefabs` and `find_nodes` by component returned nothing; cameras and animation clips were empty; `run_script_diagnostics` did not find the compiler; colors, assets and node references could not be set; prefab creation and prefab instances failed verification; a scene tool that failed ran a second time.
 - `set_node_transform` with a partial vector no longer resets the other axes, and a scale of 0 is no longer replaced with 1.
 - `run_script_diagnostics` no longer reports success when the compiler cannot start, is killed, or exceeds the output limit. It stops after three minutes.
 - Built-in Skills checked out with Windows line endings are no longer reported as locally modified.

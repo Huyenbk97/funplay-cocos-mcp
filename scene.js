@@ -1,10 +1,23 @@
 'use strict';
 
-module.paths.push(Editor.App.path + '/node_modules');
+const hostGlobal = typeof globalThis === 'undefined' ? global : globalThis;
+if (hostGlobal.Editor && Editor.App && Editor.App.path) {
+  module.paths.push(Editor.App.path + '/node_modules');
+}
 
-const cc = require('cc');
+let cc;
+try {
+  cc = require('cc');
+} catch (_error) {
+  cc = hostGlobal.cc || (typeof window !== 'undefined' ? window.cc : null);
+}
+if (!cc) {
+  throw new Error('Cocos engine module (cc) is unavailable in this scene context.');
+}
+
 const { attachPrefabMetadata, normalizePrefabNodeLayers } = require('./lib/prefab-metadata');
 const { captureScriptExecution } = require('./lib/script-execution');
+const { SCENE_METHOD_ERROR, createScene2x, isEditorOnlyNode } = require('./lib/scene-2x');
 
 const {
   Node,
@@ -30,12 +43,28 @@ const {
   Animation,
   AnimationClip,
 } = cc;
+const IS_COCOS_2X = !UITransform;
+const scene2x = IS_COCOS_2X
+  ? createScene2x(cc, { findComponent, findNode, getNodeComponents, getNodePath, loadAssetByUuid, parseColor })
+  : null;
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
 async function callPreviewRuntimeTool(name) {
   // Keep legacy scene-script entrypoints, but route them back to the editor's
   // Game View controller rather than pausing this edit-scene director.
-  const output = await Editor.Message.request('funplay-cocos-mcp', 'call-tool', name, {});
+  let output;
+  if (hostGlobal.Editor && Editor.Message && typeof Editor.Message.request === 'function') {
+    output = await Editor.Message.request('funplay-cocos-mcp', 'call-tool', name, {});
+  } else if (hostGlobal.Editor && Editor.Ipc && typeof Editor.Ipc.sendToMain === 'function') {
+    output = await new Promise((resolve, reject) => {
+      Editor.Ipc.sendToMain('funplay-cocos-mcp:call-tool', name, {}, (error, res) => {
+        if (error) reject(error instanceof Error ? error : new Error(String(error)));
+        else resolve(res);
+      });
+    });
+  } else {
+    throw new Error('Editor IPC bridge is unavailable in the scene process.');
+  }
   const result = typeof output === 'string' ? JSON.parse(output) : output;
   if (!result || result.ok !== true) {
     throw new Error((result && result.summary) || `Preview tool '${name}' failed.`);
@@ -55,14 +84,46 @@ function summarizeScene(scene) {
   return {
     sceneName: scene.name,
     uuid: scene.uuid,
-    childCount: scene.children.length,
+    childCount: getChildren(scene).length,
   };
 }
 
+// Creator 2.x keeps helper nodes such as 'Editor Scene Background' in the scene.
+function getChildren(node) {
+  return IS_COCOS_2X ? node.children.filter((child) => !isEditorOnlyNode(child)) : node.children;
+}
+
+function getNodeComponents(node) {
+  if (!node) {
+    return [];
+  }
+  if (Array.isArray(node.components)) {
+    return node.components;
+  }
+  if (Array.isArray(node._components)) {
+    return node._components;
+  }
+  return [];
+}
+
+// Creator 2.x compiles cc.Sprite to a class named cc_Sprite. Report 'Sprite' on both generations.
+function getComponentName(component, fallback = 'UnknownComponent') {
+  if (IS_COCOS_2X && component && js && typeof js.getClassName === 'function') {
+    const className = js.getClassName(component);
+    if (className) {
+      return className.replace(/^cc\./, '');
+    }
+  }
+  return (component && component.constructor && component.constructor.name) || fallback;
+}
+
+function isComponentNamed(component, name) {
+  return getComponentName(component, '') === String(name).replace(/^cc[._]/, '');
+}
+
 function getComponentNames(node) {
-  const components = Array.isArray(node.components) ? node.components : [];
-  return components
-    .map((component) => component && component.constructor && component.constructor.name)
+  return getNodeComponents(node)
+    .map((component) => getComponentName(component, ''))
     .filter(Boolean);
 }
 
@@ -99,14 +160,67 @@ function vectorToObject(value) {
   if (!value) {
     return null;
   }
-  return { x: value.x, y: value.y, z: value.z };
+  return { x: value.x ?? 0, y: value.y ?? 0, z: value.z ?? 0 };
 }
 
 function quatToObject(value) {
   if (!value) {
     return null;
   }
-  return { x: value.x, y: value.y, z: value.z, w: value.w };
+  return { x: value.x ?? 0, y: value.y ?? 0, z: value.z ?? 0, w: value.w ?? 1 };
+}
+
+function getNodePosition(node) {
+  if (node.position && typeof node.position === 'object') {
+    return {
+      x: Number.isFinite(node.position.x) ? node.position.x : (node.x || 0),
+      y: Number.isFinite(node.position.y) ? node.position.y : (node.y || 0),
+      z: Number.isFinite(node.position.z) ? node.position.z : (node.z || 0),
+    };
+  }
+  return { x: node.x || 0, y: node.y || 0, z: node.z || 0 };
+}
+
+function getNodeRotation(node) {
+  if (node.rotation && typeof node.rotation === 'object') {
+    return quatToObject(node.rotation);
+  }
+  if (node.quat && typeof node.quat === 'object') {
+    return quatToObject(node.quat);
+  }
+  return {
+    angle: Number.isFinite(node.angle) ? node.angle : 0,
+    eulerAngles: node.eulerAngles ? vectorToObject(node.eulerAngles) : null,
+  };
+}
+
+function getNodeScale(node) {
+  if (node.scale && typeof node.scale === 'object') {
+    return vectorToObject(node.scale);
+  }
+  return {
+    x: Number.isFinite(node.scaleX) ? node.scaleX : 1,
+    y: Number.isFinite(node.scaleY) ? node.scaleY : 1,
+    z: Number.isFinite(node.scaleZ) ? node.scaleZ : 1,
+  };
+}
+
+function setNodeEulerAngles(node, eulerAngles) {
+  const current = node.eulerAngles || { x: 0, y: 0, z: Number.isFinite(node.angle) ? node.angle : 0 };
+  const [x, y, z] = mergeAxes(eulerAngles, current);
+  if (typeof node.setRotationFromEuler === 'function') {
+    node.setRotationFromEuler(x, y, z);
+    return;
+  }
+  if (node.is3DNode && Vec3) {
+    node.eulerAngles = new Vec3(x, y, z);
+    return;
+  }
+  if ('angle' in node && x === 0 && y === 0) {
+    node.angle = z;
+  } else if (Vec3 && 'eulerAngles' in node) {
+    node.eulerAngles = new Vec3(x, y, z);
+  }
 }
 
 function colorToObject(value) {
@@ -126,13 +240,17 @@ function summarizeNode(node, depth, maxDepth, includeComponents, includeInactive
     path: getNodePath(node),
     uuid: node.uuid,
     active: Boolean(node.active),
-    layer: node.layer,
+    layer: node.layer !== undefined ? node.layer : node.groupIndex,
     ...(includeTransform ? {
-      position: vectorToObject(node.position),
-      rotation: quatToObject(node.rotation),
-      scale: vectorToObject(node.scale),
+      position: getNodePosition(node),
+      rotation: getNodeRotation(node),
+      scale: getNodeScale(node),
     } : {}),
   };
+  if (IS_COCOS_2X) {
+    summary.group = node.group || 'default';
+    summary.size = { width: node.width || 0, height: node.height || 0 };
+  }
 
   if (includeComponents) {
     summary.components = getComponentNames(node);
@@ -140,7 +258,7 @@ function summarizeNode(node, depth, maxDepth, includeComponents, includeInactive
 
   if (depth < maxDepth) {
     const children = [];
-    for (const child of node.children) {
+    for (const child of getChildren(node)) {
       const childSummary = summarizeNode(child, depth + 1, maxDepth, includeComponents, includeInactive, includeTransform);
       if (childSummary) {
         children.push(childSummary);
@@ -148,7 +266,7 @@ function summarizeNode(node, depth, maxDepth, includeComponents, includeInactive
     }
     summary.children = children;
   } else {
-    summary.childCount = node.children.length;
+    summary.childCount = getChildren(node).length;
   }
 
   return summary;
@@ -156,7 +274,7 @@ function summarizeNode(node, depth, maxDepth, includeComponents, includeInactive
 
 function walkNodes(visitor, node) {
   visitor(node);
-  for (const child of node.children) {
+  for (const child of getChildren(node)) {
     walkNodes(visitor, child);
   }
 }
@@ -221,10 +339,13 @@ function findNode(input) {
 function getCceSerializer() {
   const cceGlobal = typeof globalThis !== 'undefined' ? globalThis.cce : undefined;
   const serializer = cceGlobal && cceGlobal.Utils && cceGlobal.Utils.serialize;
-  if (typeof serializer !== 'function') {
-    throw new Error('cce.Utils.serialize is unavailable. Prefab serialization must run in the Cocos scene process.');
+  if (typeof serializer === 'function') {
+    return serializer.bind(cceGlobal.Utils);
   }
-  return serializer.bind(cceGlobal.Utils);
+  if (hostGlobal.Editor && typeof Editor.serialize === 'function') {
+    return Editor.serialize.bind(Editor);
+  }
+  throw new Error('Scene serializer (cce.Utils.serialize / Editor.serialize) is unavailable in this Cocos scene process.');
 }
 
 function resolveComponentClass(componentName) {
@@ -256,12 +377,13 @@ function findComponent(node, options = {}) {
     return null;
   }
 
+  const components = getNodeComponents(node);
   if (Number.isInteger(options.index)) {
-    return node.components[options.index] || null;
+    return components[options.index] || null;
   }
 
   if (options.componentName) {
-    const exact = node.components.find((component) => component && component.constructor && component.constructor.name === options.componentName);
+    const exact = components.find((component) => component && isComponentNamed(component, options.componentName));
     if (exact) {
       return exact;
     }
@@ -310,13 +432,13 @@ function mergeAxes(input, current) {
 
 function configureNodeBasics(node, options = {}) {
   if (options.position) {
-    node.setPosition(...mergeAxes(options.position, node.position));
+    node.setPosition(...mergeAxes(options.position, getNodePosition(node)));
   }
   if (options.scale) {
-    node.setScale(...mergeAxes(options.scale, node.scale));
+    node.setScale(...mergeAxes(options.scale, getNodeScale(node)));
   }
   if (options.eulerAngles) {
-    node.setRotationFromEuler(...mergeAxes(options.eulerAngles, node.eulerAngles));
+    setNodeEulerAngles(node, options.eulerAngles);
   }
   if (typeof options.active === 'boolean') {
     node.active = options.active;
@@ -324,14 +446,40 @@ function configureNodeBasics(node, options = {}) {
 }
 
 function configureUITransform(node, options = {}) {
-  const transform = getOrAddComponent(node, UITransform);
   const width = Number.isFinite(options.width) ? options.width : 160;
   const height = Number.isFinite(options.height) ? options.height : 60;
-  transform.setContentSize(width, height);
-  if (options.anchor) {
-    transform.setAnchorPoint(options.anchor.x ?? 0.5, options.anchor.y ?? 0.5);
+  if (UITransform) {
+    const transform = getOrAddComponent(node, UITransform);
+    transform.setContentSize(width, height);
+    if (options.anchor) {
+      transform.setAnchorPoint(options.anchor.x ?? 0.5, options.anchor.y ?? 0.5);
+    }
+    return transform;
   }
-  return transform;
+  // Cocos Creator 2.4.x: kích thước và anchor nằm trực tiếp trên cc.Node.
+  if (typeof node.setContentSize === 'function') {
+    node.setContentSize(width, height);
+  } else {
+    node.width = width;
+    node.height = height;
+  }
+  if (options.anchor) {
+    if (typeof node.setAnchorPoint === 'function') {
+      node.setAnchorPoint(options.anchor.x ?? 0.5, options.anchor.y ?? 0.5);
+    } else {
+      node.anchorX = options.anchor.x ?? 0.5;
+      node.anchorY = options.anchor.y ?? 0.5;
+    }
+  }
+  return node;
+}
+
+function applyVisualColor(node, component, color) {
+  if (IS_COCOS_2X) {
+    node.color = color;
+  } else if (component) {
+    component.color = color;
+  }
 }
 
 function parseColor(value, fallback = Color.WHITE) {
@@ -417,19 +565,19 @@ function collectSceneStats() {
       if (node._prefab) stats.prefabInstanceCount += 1;
     }
 
-    for (const component of node.components || []) {
-      const name = component && component.constructor ? component.constructor.name : 'UnknownComponent';
+    for (const component of getNodeComponents(node)) {
+      const name = getComponentName(component);
       stats.componentCount += 1;
       stats.componentsByType[name] = (stats.componentsByType[name] || 0) + 1;
-      if (component instanceof UITransform) stats.uiTransformCount += 1;
-      if (component instanceof Canvas) stats.canvasCount += 1;
-      if (component instanceof Camera) stats.cameraCount += 1;
-      if (component instanceof Label) stats.labelCount += 1;
-      if (component instanceof Sprite) stats.spriteCount += 1;
-      if (component instanceof Button) stats.buttonCount += 1;
+      if (UITransform && component instanceof UITransform) stats.uiTransformCount += 1;
+      if (Canvas && component instanceof Canvas) stats.canvasCount += 1;
+      if (Camera && component instanceof Camera) stats.cameraCount += 1;
+      if (Label && component instanceof Label) stats.labelCount += 1;
+      if (Sprite && component instanceof Sprite) stats.spriteCount += 1;
+      if (Button && component instanceof Button) stats.buttonCount += 1;
     }
 
-    for (const child of node.children) {
+    for (const child of getChildren(node)) {
       visit(child, depth + 1);
     }
   }
@@ -462,19 +610,19 @@ function getScheduler() {
   return typeof director.getScheduler === 'function' ? director.getScheduler() : null;
 }
 
+function getAnimationClips(animation) {
+  if (scene2x) {
+    return scene2x.animationClips(animation);
+  }
+  return Array.isArray(animation.clips) ? animation.clips : [];
+}
+
 function loadAnimationClipByUuid(uuid) {
-  return new Promise((resolve, reject) => {
-    assetManager.loadAny(uuid, (error, asset) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      if (!(asset instanceof AnimationClip)) {
-        reject(new Error(`Asset '${uuid}' is not an AnimationClip.`));
-        return;
-      }
-      resolve(asset);
-    });
+  return loadAssetByUuid(uuid).then((asset) => {
+    if (AnimationClip && !(asset instanceof AnimationClip)) {
+      throw new Error(`Asset '${uuid}' is not an AnimationClip.`);
+    }
+    return asset;
   });
 }
 
@@ -544,13 +692,28 @@ function resetValueByPath(target, propertyPath) {
 
 function loadAssetByUuid(uuid) {
   return new Promise((resolve, reject) => {
-    assetManager.loadAny(uuid, (error, asset) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      resolve(asset);
-    });
+    if (assetManager && typeof assetManager.loadAny === 'function') {
+      const request = IS_COCOS_2X ? { uuid } : uuid;
+      assetManager.loadAny(request, (error, asset) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(asset);
+      });
+      return;
+    }
+    if (cc.loader && typeof cc.loader.load === 'function') {
+      cc.loader.load({ type: 'uuid', uuid }, (error, asset) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(asset);
+      });
+      return;
+    }
+    reject(new Error('No compatible Cocos asset loader (assetManager / loader) is available.'));
   });
 }
 
@@ -563,7 +726,7 @@ function plain(value, depth = 0, seen = new WeakSet()) {
     return value;
   }
 
-  if (value instanceof Node) {
+  if (Node && value instanceof Node) {
     return {
       name: value.name,
       path: getNodePath(value),
@@ -573,15 +736,20 @@ function plain(value, depth = 0, seen = new WeakSet()) {
     };
   }
 
-  if (value instanceof Vec3) {
+  const reference = scene2x && scene2x.describeReference(value);
+  if (reference) {
+    return reference;
+  }
+
+  if (Vec3 && value instanceof Vec3) {
     return vectorToObject(value);
   }
 
-  if (value instanceof Quat) {
+  if (Quat && value instanceof Quat) {
     return quatToObject(value);
   }
 
-  if (value instanceof Color) {
+  if (Color && value instanceof Color) {
     return colorToObject(value);
   }
 
@@ -632,10 +800,10 @@ async function executeUserCode(code, args, scriptConsole = console) {
       return await module.exports.run({ cc, Editor, scene, director, args, console });
     }
   `);
-  return await runner(require, cc, global.Editor, scene, director, args || {}, scriptConsole);
+  return await runner(require, cc, hostGlobal.Editor, scene, director, args || {}, scriptConsole);
 }
 
-exports.methods = {
+const sceneMethods = {
   async getActiveSceneSummary() {
     const scene = director.getScene();
     return scene ? summarizeScene(scene) : null;
@@ -648,7 +816,7 @@ exports.methods = {
     const scene = getScene();
     return {
       ...summarizeScene(scene),
-      nodes: scene.children
+      nodes: getChildren(scene)
         .map((child) => summarizeNode(child, 1, Math.max(1, maxDepth), includeComponents, true, includeTransform))
         .filter(Boolean),
     };
@@ -668,7 +836,7 @@ exports.methods = {
     if (root === getScene()) {
       return {
         sceneName: root.name,
-        nodes: root.children
+        nodes: getChildren(root)
           .map((child) => summarizeNode(child, 1, Math.max(1, maxDepth), includeComponents, includeInactive, includeTransform))
           .filter(Boolean),
       };
@@ -683,16 +851,16 @@ exports.methods = {
       throw new Error('Target node was not found.');
     }
 
-    return {
+    const info = {
       name: node.name,
       path: getNodePath(node),
       uuid: node.uuid,
       active: Boolean(node.active),
-      layer: node.layer,
-      siblingIndex: node.getSiblingIndex(),
-      position: vectorToObject(node.position),
-      rotation: quatToObject(node.rotation),
-      scale: vectorToObject(node.scale),
+      layer: node.layer !== undefined ? node.layer : node.groupIndex,
+      siblingIndex: typeof node.getSiblingIndex === 'function' ? node.getSiblingIndex() : (node.parent ? node.parent.children.indexOf(node) : 0),
+      position: getNodePosition(node),
+      rotation: getNodeRotation(node),
+      scale: getNodeScale(node),
       children: node.children.map((child) => ({
         name: child.name,
         path: getNodePath(child),
@@ -700,6 +868,14 @@ exports.methods = {
       })),
       components: getComponentNames(node),
     };
+    if (IS_COCOS_2X) {
+      info.group = node.group || 'default';
+      info.size = { width: node.width || 0, height: node.height || 0 };
+      info.anchor = { x: node.anchorX ?? 0.5, y: node.anchorY ?? 0.5 };
+      info.color = colorToObject(node.color);
+      info.opacity = node.opacity;
+    }
+    return info;
   },
 
   async findNodes(options = {}) {
@@ -729,7 +905,7 @@ exports.methods = {
         return;
       }
 
-      if (component && !components.includes(component)) {
+      if (component && !components.includes(component) && !getNodeComponents(node).some((item) => isComponentNamed(item, component))) {
         return;
       }
 
@@ -763,15 +939,15 @@ exports.methods = {
     node.parent = parent;
 
     if (options.position) {
-      node.setPosition(...mergeAxes(options.position, node.position));
+      node.setPosition(...mergeAxes(options.position, getNodePosition(node)));
     }
 
     if (options.scale) {
-      node.setScale(...mergeAxes(options.scale, node.scale));
+      node.setScale(...mergeAxes(options.scale, getNodeScale(node)));
     }
 
     if (options.eulerAngles) {
-      node.setRotationFromEuler(...mergeAxes(options.eulerAngles, node.eulerAngles));
+      setNodeEulerAngles(node, options.eulerAngles);
     }
 
     if (typeof options.active === 'boolean') {
@@ -810,15 +986,15 @@ exports.methods = {
     }
 
     if (options.position) {
-      node.setPosition(...mergeAxes(options.position, node.position));
+      node.setPosition(...mergeAxes(options.position, getNodePosition(node)));
     }
 
     if (options.scale) {
-      node.setScale(...mergeAxes(options.scale, node.scale));
+      node.setScale(...mergeAxes(options.scale, getNodeScale(node)));
     }
 
     if (options.eulerAngles) {
-      node.setRotationFromEuler(...mergeAxes(options.eulerAngles, node.eulerAngles));
+      setNodeEulerAngles(node, options.eulerAngles);
     }
 
     if (typeof options.active === 'boolean') {
@@ -830,9 +1006,9 @@ exports.methods = {
       name: node.name,
       path: getNodePath(node),
       active: Boolean(node.active),
-      position: vectorToObject(node.position),
-      rotation: quatToObject(node.rotation),
-      scale: vectorToObject(node.scale),
+      position: getNodePosition(node),
+      rotation: getNodeRotation(node),
+      scale: getNodeScale(node),
     };
   },
 
@@ -848,9 +1024,9 @@ exports.methods = {
         path: getNodePath(node),
         uuid: node.uuid,
       },
-      components: node.components.map((component, index) => ({
+      components: getNodeComponents(node).map((component, index) => ({
         index,
-        name: component && component.constructor ? component.constructor.name : 'UnknownComponent',
+        name: getComponentName(component),
         enabled: typeof component.enabled === 'boolean' ? component.enabled : undefined,
         keys: getSerializableKeys(component).slice(0, 50),
       })),
@@ -872,8 +1048,8 @@ exports.methods = {
     return {
       added: true,
       node: getNodePath(node),
-      component: component.constructor ? component.constructor.name : options.componentName,
-      index: node.components.indexOf(component),
+      component: getComponentName(component, options.componentName),
+      index: getNodeComponents(node).indexOf(component),
     };
   },
 
@@ -888,7 +1064,7 @@ exports.methods = {
       throw new Error('Target component was not found.');
     }
 
-    const componentName = component.constructor ? component.constructor.name : 'UnknownComponent';
+    const componentName = getComponentName(component);
     node.removeComponent(component);
     return {
       removed: true,
@@ -915,9 +1091,9 @@ exports.methods = {
         uuid: node.uuid,
       },
       component: {
-        name: component.constructor ? component.constructor.name : 'UnknownComponent',
+        name: getComponentName(component),
         enabled: typeof component.enabled === 'boolean' ? component.enabled : undefined,
-        data: plain(component),
+        data: scene2x ? scene2x.componentData(component, plain) : plain(component),
       },
     };
   },
@@ -933,11 +1109,15 @@ exports.methods = {
       throw new Error('Target component was not found.');
     }
 
-    setValueByPath(component, options.propertyPath, options.value);
+    if (scene2x) {
+      await scene2x.setProperty(component, options.propertyPath, options.value);
+    } else {
+      setValueByPath(component, options.propertyPath, options.value);
+    }
     return {
       updated: true,
       node: getNodePath(node),
-      component: component.constructor ? component.constructor.name : 'UnknownComponent',
+      component: getComponentName(component),
       propertyPath: options.propertyPath,
       value: plain(getValueByPath(component, options.propertyPath)),
     };
@@ -954,11 +1134,15 @@ exports.methods = {
       throw new Error('Target component was not found.');
     }
 
-    resetValueByPath(component, options.propertyPath);
+    if (scene2x) {
+      scene2x.resetProperty(component, options.propertyPath);
+    } else {
+      resetValueByPath(component, options.propertyPath);
+    }
     return {
       reset: true,
       node: getNodePath(node),
-      component: component.constructor ? component.constructor.name : 'UnknownComponent',
+      component: getComponentName(component),
       propertyPath: options.propertyPath,
       value: plain(getValueByPath(component, options.propertyPath)),
     };
@@ -987,7 +1171,7 @@ exports.methods = {
       node.name = options.name;
     }
     if (options.position) {
-      node.setPosition(...mergeAxes(options.position, node.position));
+      node.setPosition(...mergeAxes(options.position, getNodePosition(node)));
     }
 
     return {
@@ -1008,6 +1192,15 @@ exports.methods = {
     }
 
     const serialize = getCceSerializer();
+    if (scene2x) {
+      const { content, rootName } = scene2x.serializePrefab(node, options, serialize);
+      return {
+        serialized: true,
+        source: { name: node.name, path: getNodePath(node), uuid: node.uuid },
+        root: { name: rootName },
+        content,
+      };
+    }
     const prefab = new Prefab();
     if (typeof options.prefabName === 'string') {
       prefab.name = options.prefabName;
@@ -1095,6 +1288,9 @@ exports.methods = {
   },
 
   async runSceneAsset(options = {}) {
+    if (IS_COCOS_2X) {
+      throw new Error('Running a scene asset inside the Cocos Creator 2.x editor would replace the open scene. Use open_scene instead.');
+    }
     const sceneUuid = String(options.sceneUuid || '').trim();
     if (!sceneUuid) {
       throw new Error('sceneUuid is required.');
@@ -1121,14 +1317,22 @@ exports.methods = {
       throw new Error(`Parent not found: ${options.parentPath}`);
     }
 
+    if (scene2x) {
+      const nodes = [];
+      walkNodes((item) => nodes.push(item), getScene());
+      scene2x.assertNoCanvas(nodes.filter((item) => item !== getScene()));
+    }
+
     const node = new Node(options.name || 'Canvas');
     node.parent = parent;
     configureNodeBasics(node, options);
-    getOrAddComponent(node, Canvas);
-    configureUITransform(node, {
-      width: Number.isFinite(options.width) ? options.width : 1280,
-      height: Number.isFinite(options.height) ? options.height : 720,
-    });
+    const canvas = getOrAddComponent(node, Canvas);
+    const width = Number.isFinite(options.width) ? options.width : 1280;
+    const height = Number.isFinite(options.height) ? options.height : 720;
+    configureUITransform(node, { width, height });
+    if (IS_COCOS_2X && cc.size) {
+      canvas.designResolution = cc.size(width, height);
+    }
 
     return {
       created: true,
@@ -1153,7 +1357,7 @@ exports.methods = {
     label.string = options.text || 'Label';
     label.fontSize = Number.isFinite(options.fontSize) ? options.fontSize : 32;
     label.lineHeight = Number.isFinite(options.lineHeight) ? options.lineHeight : label.fontSize + 8;
-    label.color = parseColor(options.color, Color.WHITE);
+    applyVisualColor(node, label, parseColor(options.color, Color.WHITE));
 
     return {
       created: true,
@@ -1178,7 +1382,11 @@ exports.methods = {
       height: Number.isFinite(options.height) ? options.height : 64,
     });
     const sprite = getOrAddComponent(node, Sprite);
-    sprite.color = parseColor(options.backgroundColor, new Color(64, 96, 255, 255));
+    if (scene2x) {
+      scene2x.useCustomSize(sprite);
+      await scene2x.applyDefaultSpriteFrame(sprite);
+    }
+    applyVisualColor(node, sprite, parseColor(options.backgroundColor, new Color(64, 96, 255, 255)));
     const button = getOrAddComponent(node, Button);
     button.target = node;
 
@@ -1192,7 +1400,7 @@ exports.methods = {
     label.string = options.text || 'Button';
     label.fontSize = Number.isFinite(options.fontSize) ? options.fontSize : 28;
     label.lineHeight = Number.isFinite(options.lineHeight) ? options.lineHeight : label.fontSize + 8;
-    label.color = parseColor(options.textColor, Color.WHITE);
+    applyVisualColor(labelNode, label, parseColor(options.textColor, Color.WHITE));
 
     return {
       created: true,
@@ -1214,7 +1422,13 @@ exports.methods = {
     configureNodeBasics(node, options);
     configureUITransform(node, options);
     const sprite = getOrAddComponent(node, Sprite);
-    sprite.color = parseColor(options.color, Color.WHITE);
+    applyVisualColor(node, sprite, parseColor(options.color, Color.WHITE));
+    if (scene2x && (!options.spriteFrameUuid || Number.isFinite(options.width) || Number.isFinite(options.height))) {
+      scene2x.useCustomSize(sprite);
+    }
+    if (scene2x && !options.spriteFrameUuid) {
+      await scene2x.applyDefaultSpriteFrame(sprite);
+    }
     if (options.spriteFrameUuid) {
       sprite.spriteFrame = await loadAssetByUuid(options.spriteFrameUuid);
     }
@@ -1231,7 +1445,7 @@ exports.methods = {
     const cameras = findComponentsByClass(Camera);
     return {
       count: cameras.length,
-      cameras: cameras.map((camera) => ({
+      cameras: scene2x ? cameras.map(scene2x.cameraSummary) : cameras.map((camera) => ({
         node: camera.node ? getNodePath(camera.node) : '',
         uuid: camera.node ? camera.node.uuid : '',
         enabled: Boolean(camera.enabled),
@@ -1253,6 +1467,10 @@ exports.methods = {
     node.parent = parent;
     configureNodeBasics(node, options);
     const camera = getOrAddComponent(node, Camera);
+    if (scene2x) {
+      scene2x.configureCamera(camera, options);
+      return { created: true, path: getNodePath(node), uuid: node.uuid, camera: scene2x.cameraSummary(camera) };
+    }
     if (Number.isFinite(options.priority)) {
       camera.priority = options.priority;
     }
@@ -1281,6 +1499,11 @@ exports.methods = {
       throw new Error('Camera component was not found on target node.');
     }
 
+    if (scene2x) {
+      scene2x.configureCamera(camera, options);
+      return { updated: true, node: getNodePath(node), camera: scene2x.cameraSummary(camera) };
+    }
+
     for (const key of ['priority', 'visibility', 'clearFlags', 'projection', 'orthoHeight', 'fov', 'near', 'far']) {
       if (options[key] !== undefined) {
         camera[key] = options[key];
@@ -1306,7 +1529,7 @@ exports.methods = {
         uuid: animation.node ? animation.node.uuid : '',
         enabled: Boolean(animation.enabled),
         defaultClip: animation.defaultClip ? animation.defaultClip.name : '',
-        clips: Array.isArray(animation.clips) ? animation.clips.map((clip) => clip && clip.name).filter(Boolean) : [],
+        clips: getAnimationClips(animation).map((clip) => clip && clip.name).filter(Boolean),
       })),
     };
   },
@@ -1323,10 +1546,14 @@ exports.methods = {
 
     const clip = await loadAnimationClipByUuid(clipUuid);
     const animation = getOrAddComponent(node, Animation);
-    const clips = Array.isArray(animation.clips) ? animation.clips.slice() : [];
+    const clips = getAnimationClips(animation).slice();
     if (!clips.includes(clip)) {
-      clips.push(clip);
-      animation.clips = clips;
+      if (scene2x) {
+        animation.addClip(clip);
+      } else {
+        clips.push(clip);
+        animation.clips = clips;
+      }
     }
     if (options.makeDefault !== false) {
       animation.defaultClip = clip;
@@ -1337,7 +1564,7 @@ exports.methods = {
       node: getNodePath(node),
       clip: clip.name,
       clipUuid,
-      clips: animation.clips.map((item) => item && item.name).filter(Boolean),
+      clips: getAnimationClips(animation).map((item) => item && item.name).filter(Boolean),
     };
   },
 
@@ -1448,7 +1675,7 @@ exports.methods = {
       throw new Error('director scheduler time scale API is unavailable.');
     }
     scheduler.setTimeScale(scale);
-    return await exports.methods.getRuntimeState();
+    return await sceneMethods.getRuntimeState();
   },
 
   async emitNodeEvent(options = {}) {
@@ -1603,7 +1830,7 @@ exports.methods = {
     return {
       invoked: true,
       node: getNodePath(node),
-      component: component.constructor ? component.constructor.name : 'UnknownComponent',
+      component: getComponentName(component),
       methodName,
       result: plain(result),
     };
@@ -1624,3 +1851,25 @@ exports.methods = {
       : execute(console);
   },
 };
+
+// Export cho Cocos Creator 3.8+ (exports.methods) và Cocos Creator 2.4.x (exports[methodName](event, payload)).
+if (scene2x) {
+  for (const [methodName, handler] of Object.entries(sceneMethods)) {
+    sceneMethods[methodName] = scene2x.withUndo(methodName, handler);
+  }
+}
+exports.methods = sceneMethods;
+for (const [methodName, handler] of Object.entries(sceneMethods)) {
+  exports[methodName] = function (event, payload) {
+    if (!event || typeof event.reply !== 'function') {
+      return handler(event);
+    }
+    Promise.resolve()
+      .then(() => handler(payload || {}))
+      .then(
+        (result) => event.reply(null, result),
+        // Mark errors of the method itself, so the caller does not run it a second time.
+        (error) => event.reply(null, { [SCENE_METHOD_ERROR]: error instanceof Error ? error.message : String(error) })
+      );
+  };
+}
