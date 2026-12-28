@@ -629,3 +629,13 @@ test('execute_javascript safety checks can be explicitly disabled per call', asy
   assert.equal(called, true);
   assert.equal(result.value.ok, true);
 });
+
+test('the built-in Skill tool installs a selected template and rejects unknown ones', async (t) => {
+  const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'funplay-cocos-template-skill-'));
+  t.after(() => fs.rmSync(projectPath, { recursive: true, force: true }));
+  const registry = createRegistry('full', projectPath);
+  const { value } = await registry.callToolDetailed('create_cocos_mcp_project_skill', { template: 'cocos-playable-ads' });
+  assert.equal(value.data.path, '.agents/skills/funplay-cocos-playable-ads/SKILL.md');
+  assert.equal(value.data.references.length, 2);
+  await assert.rejects(registry.callToolDetailed('create_cocos_mcp_project_skill', { template: 'nope' }), /Unknown built-in/);
+});

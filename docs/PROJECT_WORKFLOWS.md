@@ -19,7 +19,7 @@
 
 ## Client-specific managed Skills
 
-Open **Funplay > Project Skills**, choose a client, then install either built-in Skill. The MCP Server dashboard checks the selected client's managed directory. Unsupported clients do not show an install/update notice.
+Open **Funplay > Project Skills**, choose a client, then install the built-in Skills you need. The MCP Server dashboard checks the selected client's managed directory. Unsupported clients do not show an install/update notice.
 
 The dashboard's **Configure + Skills** action configures the selected MCP client and installs any missing built-in Skills. Existing Skills are kept, including old versions, legacy-path installs and local edits; use Project Skills to review, back up and update them. If configuration succeeds but a Skill cannot be installed, the dashboard reports partial completion instead of claiming the whole setup succeeded.
 

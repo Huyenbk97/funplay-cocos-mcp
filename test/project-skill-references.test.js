@@ -9,7 +9,7 @@ const { SKILL_PLATFORMS } = require('../lib/skill-platforms');
 const { COCOS_MCP_SKILL_NAME, COCOS_UI_SKILL_NAME, createCocosMcpProjectSkill } = require('../lib/project-instructions');
 const {
   COCOS_UI_SKILL_TEMPLATE_VERSION,
-  getBuiltInProjectSkillState, getSkillRelativePath, getManifestRelativePath,
+  BUILT_IN_PROJECT_SKILLS, getBuiltInProjectSkillState, getSkillRelativePath, getManifestRelativePath,
   previewBuiltInProjectSkillUpdate, restoreLatestBuiltInProjectSkillBackup,
   updateBuiltInProjectSkill, sha256Text, writeManagedSkillManifest,
 } = require('../lib/project-skills');
@@ -24,9 +24,9 @@ function project(t) {
 }
 
 for (const platform of SKILL_PLATFORMS) {
-  test(`${platform.name}: both entrypoints export linked references with individual ownership hashes`, (t) => {
+  test(`${platform.name}: built-in entrypoints export linked references with individual ownership hashes`, (t) => {
     const root = project(t);
-    for (const skillName of [COCOS_MCP_SKILL_NAME, COCOS_UI_SKILL_NAME]) {
+    for (const { skillName } of BUILT_IN_PROJECT_SKILLS) {
       const options = { clientId: platform.id, skillName };
       const result = updateBuiltInProjectSkill(root, options);
       const skillRoot = path.dirname(path.join(root, result.state.path));

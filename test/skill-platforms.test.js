@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { SKILL_PLATFORMS, getSkillsDirectory, getSkillProjectPath } = require('../lib/skill-platforms');
-const { getProjectSkillsState, updateBuiltInProjectSkill, getBuiltInProjectSkillState, createProjectSkillBackup, listProjectSkillBackups, restoreLatestBuiltInProjectSkillBackup } = require('../lib/project-skills');
+const { BUILT_IN_PROJECT_SKILLS, getProjectSkillsState, updateBuiltInProjectSkill, getBuiltInProjectSkillState, createProjectSkillBackup, listProjectSkillBackups, restoreLatestBuiltInProjectSkillBackup } = require('../lib/project-skills');
 const { COCOS_UI_SKILL_NAME, buildCocosUiProjectSkillContent, createProjectSkill } = require('../lib/project-instructions');
 
 function project(t) {
@@ -128,7 +128,7 @@ test('an unsafe client directory is reported without breaking other clients’ S
   assert.deepEqual(codex.builtIns, []);
   const claude = getProjectSkillsState(root, { clientId: 'claude_code' });
   assert.equal(claude.error, undefined);
-  assert.equal(claude.builtIns.length, 2);
+  assert.equal(claude.builtIns.length, BUILT_IN_PROJECT_SKILLS.length);
   assert.ok(claude.builtIns.every((skill) => skill.status === 'missing'));
 });
 

@@ -6,6 +6,22 @@ This project follows a simple changelog format inspired by [Keep a Changelog](ht
 
 ## [Unreleased]
 
+### Added
+
+- Three built-in Skills: `funplay-cocos-gameplay-scripting`, `funplay-cocos-performance` and `funplay-cocos-playable-ads`. Install them from Project Skills, **Configure + Skills**, or `create_cocos_mcp_project_skill` with the new `template` argument.
+- `get_scene_info` and `get_hierarchy` accept `includeTransform: false` for a smaller result.
+
+### Changed
+
+- Tool results are sent as compact JSON, and `refs` lists at most 20 entries. `data` is still complete. `validate_scene` no longer includes node transforms in its scene snapshot.
+- `set_node_transform` keeps the current value of any omitted axis. Send an explicit value to reset one.
+
+### Fixed
+
+- `set_node_transform` with a partial vector no longer resets the other axes, and a scale of 0 is no longer replaced with 1.
+- `run_script_diagnostics` no longer reports success when the compiler cannot start, is killed, or exceeds the output limit. It stops after three minutes.
+- Built-in Skills checked out with Windows line endings are no longer reported as locally modified.
+
 ## [0.8.2] - 2026-12-22
 
 ### Added

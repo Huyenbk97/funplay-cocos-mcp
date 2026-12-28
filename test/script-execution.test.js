@@ -215,3 +215,40 @@ test('syntax errors still have an execution record, while image payload compatib
   assert.equal(result.value.data.image, true);
   assert.equal(result.value.execution.logs[0].message, 'Captured');
 });
+
+function sceneWithNodes(count) {
+  const scene = { name: 'Main', uuid: 'scene', children: [], components: [] };
+  for (let index = 0; index < count; index += 1) {
+    const node = { name: `Node${index}`, uuid: `uuid-${index}`, active: true, layer: 1, parent: scene, children: [], components: [],
+      position: { x: 1, y: 2, z: 3 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, eulerAngles: { x: 0, y: 0, z: 45 }, scale: { x: 2, y: 2, z: 1 },
+      setPosition(x, y, z) { this.position = { x, y, z }; },
+      setScale(x, y, z) { this.scale = { x, y, z }; },
+      setRotationFromEuler(x, y, z) { this.eulerAngles = { x, y, z }; } };
+    scene.children.push(node);
+  }
+  return scene;
+}
+
+test('set_node_transform keeps omitted axes and accepts an explicit zero scale', async (t) => {
+  const scene = sceneWithNodes(1);
+  const { registry } = hosts(t, () => scene);
+  const [node] = scene.children;
+  await registry.callToolDetailed('set_node_transform', { uuid: 'uuid-0', position: { x: 50 }, scale: { x: 0 }, eulerAngles: { x: 10 } });
+  assert.deepEqual({ ...node.position }, { x: 50, y: 2, z: 3 });
+  assert.deepEqual({ ...node.scale }, { x: 0, y: 2, z: 1 });
+  assert.deepEqual({ ...node.eulerAngles }, { x: 10, y: 0, z: 45 });
+  await assert.rejects(registry.callToolDetailed('set_node_transform', { uuid: 'uuid-0', position: { x: 'left' } }), /finite number/);
+  assert.equal(node.position.x, 50);
+});
+
+test('hierarchy results can omit transforms, and refs stay bounded', async (t) => {
+  const scene = sceneWithNodes(60);
+  const { registry } = hosts(t, () => scene);
+  const full = await registry.callToolDetailed('get_hierarchy', {});
+  const small = await registry.callToolDetailed('get_hierarchy', { includeTransform: false });
+  assert.equal(full.value.data.nodes[0].position.x, 1);
+  assert.equal('position' in small.value.data.nodes[0], false);
+  assert.equal(small.value.data.nodes.length, 60);
+  assert.equal(full.value.refs.length, 20);
+  assert.doesNotMatch(full.text, /\n/);
+});

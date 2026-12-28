@@ -66,6 +66,9 @@ test('both built-in Cocos skills have independent state, manifests, and updates'
     [
       ['cocos-mcp-workflow', 'missing'],
       ['cocos-ui-composition', 'missing'],
+      ['cocos-gameplay-scripting', 'missing'],
+      ['cocos-performance', 'missing'],
+      ['cocos-playable-ads', 'missing'],
     ]
   );
 
@@ -229,7 +232,7 @@ test('project skills state lists custom skills and marks both built-in skills', 
   });
 
   const state = getProjectSkillsState(projectPath);
-  assert.equal(state.builtIns.length, 2);
+  assert.equal(state.builtIns.length, 5);
   assert.equal(state.skills.length, 3);
   assert.equal(state.skills.find((skill) => skill.name === 'scene-qa').valid, true);
   assert.deepEqual(
@@ -244,4 +247,17 @@ test('line diff reports additions and removals', () => {
   assert.equal(diff.removed, 1);
   assert.match(diff.text, /- two/);
   assert.match(diff.text, /\+ three/);
+});
+
+test('CRLF checkouts of an installed Skill stay current instead of reading as local edits', (t) => {
+  const projectPath = createProject(t);
+  const options = { skillName: 'funplay-cocos-gameplay-scripting' };
+  const { state } = updateBuiltInProjectSkill(projectPath, options);
+  for (const relativePath of [state.path, ...state.references.map((file) => file.path)]) {
+    const filePath = path.join(projectPath, relativePath);
+    fs.writeFileSync(filePath, fs.readFileSync(filePath, 'utf8').replace(/\n/g, '\r\n'));
+  }
+  assert.equal(getBuiltInProjectSkillState(projectPath, options).status, 'current');
+  fs.appendFileSync(path.join(projectPath, state.path), 'My rule\r\n');
+  assert.equal(getBuiltInProjectSkillState(projectPath, options).status, 'modified');
 });

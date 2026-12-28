@@ -52,3 +52,18 @@ test('runScriptDiagnostics executes a project-local TypeScript script', async (t
   assert.equal(result.binary, process.execPath);
   assert.equal(result.compiler, compiler);
 });
+
+test('runScriptDiagnostics fails when the compiler process cannot run', async (t) => {
+  const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'funplay-cocos-diagnostics-'));
+  t.after(() => fs.rmSync(projectPath, { recursive: true, force: true }));
+  const compiler = path.join(projectPath, 'node_modules', 'typescript', 'bin', 'tsc');
+  fs.mkdirSync(path.dirname(compiler), { recursive: true });
+  // A killed compiler reports no exit code; it must not be read as a clean check.
+  fs.writeFileSync(compiler, "process.kill(process.pid, 'SIGKILL');\n", 'utf8');
+  fs.writeFileSync(path.join(projectPath, 'tsconfig.json'), '{}\n', 'utf8');
+
+  const result = await runScriptDiagnostics(projectPath);
+
+  assert.equal(result.ok, false);
+  assert.doesNotMatch(result.summary, /successfully/);
+});

@@ -116,7 +116,7 @@ function colorToObject(value) {
   return { r: value.r, g: value.g, b: value.b, a: value.a };
 }
 
-function summarizeNode(node, depth, maxDepth, includeComponents, includeInactive) {
+function summarizeNode(node, depth, maxDepth, includeComponents, includeInactive, includeTransform = true) {
   if (!includeInactive && !node.active) {
     return null;
   }
@@ -127,9 +127,11 @@ function summarizeNode(node, depth, maxDepth, includeComponents, includeInactive
     uuid: node.uuid,
     active: Boolean(node.active),
     layer: node.layer,
-    position: vectorToObject(node.position),
-    rotation: quatToObject(node.rotation),
-    scale: vectorToObject(node.scale),
+    ...(includeTransform ? {
+      position: vectorToObject(node.position),
+      rotation: quatToObject(node.rotation),
+      scale: vectorToObject(node.scale),
+    } : {}),
   };
 
   if (includeComponents) {
@@ -139,7 +141,7 @@ function summarizeNode(node, depth, maxDepth, includeComponents, includeInactive
   if (depth < maxDepth) {
     const children = [];
     for (const child of node.children) {
-      const childSummary = summarizeNode(child, depth + 1, maxDepth, includeComponents, includeInactive);
+      const childSummary = summarizeNode(child, depth + 1, maxDepth, includeComponents, includeInactive, includeTransform);
       if (childSummary) {
         children.push(childSummary);
       }
@@ -294,19 +296,27 @@ function getOrAddComponent(node, componentClass) {
   return node.getComponent(componentClass) || node.addComponent(componentClass);
 }
 
+// Omitted axes keep their current value; an explicit 0 (for example a hidden scale) is kept.
+function mergeAxes(input, current) {
+  const axis = (key) => {
+    const value = input[key];
+    if (value === undefined || value === null || value === '') return current[key];
+    const number = Number(value);
+    if (!Number.isFinite(number)) throw new Error(`Axis '${key}' must be a finite number.`);
+    return number;
+  };
+  return [axis('x'), axis('y'), axis('z')];
+}
+
 function configureNodeBasics(node, options = {}) {
   if (options.position) {
-    node.setPosition(options.position.x || 0, options.position.y || 0, options.position.z || 0);
+    node.setPosition(...mergeAxes(options.position, node.position));
   }
   if (options.scale) {
-    node.setScale(options.scale.x || 1, options.scale.y || 1, options.scale.z || 1);
+    node.setScale(...mergeAxes(options.scale, node.scale));
   }
   if (options.eulerAngles) {
-    node.setRotationFromEuler(
-      options.eulerAngles.x || 0,
-      options.eulerAngles.y || 0,
-      options.eulerAngles.z || 0
-    );
+    node.setRotationFromEuler(...mergeAxes(options.eulerAngles, node.eulerAngles));
   }
   if (typeof options.active === 'boolean') {
     node.active = options.active;
@@ -634,11 +644,12 @@ exports.methods = {
   async getSceneInfo(options = {}) {
     const maxDepth = Number.isFinite(options.maxDepth) ? options.maxDepth : 2;
     const includeComponents = options.includeComponents !== false;
+    const includeTransform = options.includeTransform !== false;
     const scene = getScene();
     return {
       ...summarizeScene(scene),
       nodes: scene.children
-        .map((child) => summarizeNode(child, 1, Math.max(1, maxDepth), includeComponents, true))
+        .map((child) => summarizeNode(child, 1, Math.max(1, maxDepth), includeComponents, true, includeTransform))
         .filter(Boolean),
     };
   },
@@ -651,18 +662,19 @@ exports.methods = {
 
     const maxDepth = Number.isFinite(options.maxDepth) ? options.maxDepth : 3;
     const includeComponents = options.includeComponents !== false;
+    const includeTransform = options.includeTransform !== false;
     const includeInactive = options.includeInactive !== false;
 
     if (root === getScene()) {
       return {
         sceneName: root.name,
         nodes: root.children
-          .map((child) => summarizeNode(child, 1, Math.max(1, maxDepth), includeComponents, includeInactive))
+          .map((child) => summarizeNode(child, 1, Math.max(1, maxDepth), includeComponents, includeInactive, includeTransform))
           .filter(Boolean),
       };
     }
 
-    return summarizeNode(root, 0, Math.max(1, maxDepth), includeComponents, includeInactive);
+    return summarizeNode(root, 0, Math.max(1, maxDepth), includeComponents, includeInactive, includeTransform);
   },
 
   async inspectNode(options = {}) {
@@ -751,19 +763,15 @@ exports.methods = {
     node.parent = parent;
 
     if (options.position) {
-      node.setPosition(options.position.x || 0, options.position.y || 0, options.position.z || 0);
+      node.setPosition(...mergeAxes(options.position, node.position));
     }
 
     if (options.scale) {
-      node.setScale(options.scale.x || 1, options.scale.y || 1, options.scale.z || 1);
+      node.setScale(...mergeAxes(options.scale, node.scale));
     }
 
     if (options.eulerAngles) {
-      node.setRotationFromEuler(
-        options.eulerAngles.x || 0,
-        options.eulerAngles.y || 0,
-        options.eulerAngles.z || 0
-      );
+      node.setRotationFromEuler(...mergeAxes(options.eulerAngles, node.eulerAngles));
     }
 
     if (typeof options.active === 'boolean') {
@@ -802,19 +810,15 @@ exports.methods = {
     }
 
     if (options.position) {
-      node.setPosition(options.position.x || 0, options.position.y || 0, options.position.z || 0);
+      node.setPosition(...mergeAxes(options.position, node.position));
     }
 
     if (options.scale) {
-      node.setScale(options.scale.x || 1, options.scale.y || 1, options.scale.z || 1);
+      node.setScale(...mergeAxes(options.scale, node.scale));
     }
 
     if (options.eulerAngles) {
-      node.setRotationFromEuler(
-        options.eulerAngles.x || 0,
-        options.eulerAngles.y || 0,
-        options.eulerAngles.z || 0
-      );
+      node.setRotationFromEuler(...mergeAxes(options.eulerAngles, node.eulerAngles));
     }
 
     if (typeof options.active === 'boolean') {
@@ -983,7 +987,7 @@ exports.methods = {
       node.name = options.name;
     }
     if (options.position) {
-      node.setPosition(options.position.x || 0, options.position.y || 0, options.position.z || 0);
+      node.setPosition(...mergeAxes(options.position, node.position));
     }
 
     return {
