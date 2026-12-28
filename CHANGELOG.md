@@ -30,6 +30,9 @@ This project follows a simple changelog format inspired by [Keep a Changelog](ht
 - Cocos Creator 3.x: nodes made by `create_node`, `create_label`, `create_button`, `create_sprite` and `create_canvas` take the layer of their parent, or `UI_2D` for UI, so the UI camera draws them.
 - Cocos Creator 2.4.x: scene tools reach the Scene panel through its own messages, so the console no longer shows "message not found" for every call.
 - Cocos Creator 2.4.x: `get_build_status` says when a build plugin holds a build at its first step, and a build that Creator dropped no longer blocks the next one.
+- Cocos Creator 3.x: `create_canvas` adds the UI camera, so the new UI is visible, and `get_hierarchy` no longer lists the editor's own helper nodes.
+- Cocos Creator 2.4.x: asset changes stop with a clear message after 30 seconds when the editor's asset database hangs, and are taken out of its queue.
+- `save_current_scene` is in the default `core` profile, because `build_project` asks for it.
 - `set_node_transform` with a partial vector no longer resets the other axes, and a scale of 0 is no longer replaced with 1.
 - `run_script_diagnostics` no longer reports success when the compiler cannot start, is killed, or exceeds the output limit. It stops after three minutes.
 - Built-in Skills checked out with Windows line endings are no longer reported as locally modified.

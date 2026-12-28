@@ -352,3 +352,21 @@ test('2.x builder reports a held build and lets go of a dropped one', async (t) 
   assert.equal((await builder.getStatus()).result.lastBuild.state, 'unknown');
   assert.equal((await builder.build(projectPath, {})).state, 'building');
 });
+
+test('2.x asset changes leave the queue when Creator hangs on an import', async () => {
+  const nodes = [{ data: { name: 'update' } }];
+  const link = () => nodes.forEach((node, index) => { node.next = nodes[index + 1] || null; });
+  link();
+  const assetdb = {
+    _tasks: {
+      get _tasks() { return { head: nodes[0] }; },
+      workersList: () => [{ data: { name: 'refresh' } }],
+      remove(match) { for (const node of nodes.filter(match)) nodes.splice(nodes.indexOf(node), 1); link(); },
+    },
+    create() { nodes.push({ data: { name: 'create' } }); link(); },
+    delete(_urls, callback) { callback(null, ['done']); },
+  };
+  await assert.rejects(adapter.changeAssets2x(assetdb, 'create', ['db://assets/a.fire', ''], 20), /busy with 'refresh'\. The change was cancelled/);
+  assert.deepEqual(nodes.map((node) => node.data.name), ['update']);
+  assert.deepEqual(await adapter.changeAssets2x(assetdb, 'delete', [['db://assets/a.fire']], 20), ['done']);
+});

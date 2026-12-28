@@ -88,9 +88,9 @@ function summarizeScene(scene) {
   };
 }
 
-// Creator 2.x keeps helper nodes such as 'Editor Scene Background' in the scene.
+// Creator keeps helper nodes such as 'Editor Scene Background' in the scene.
 function getChildren(node) {
-  return IS_COCOS_2X ? node.children.filter((child) => !isEditorOnlyNode(child)) : node.children;
+  return node.children.filter((child) => !isEditorOnlyNode(child));
 }
 
 function getNodeComponents(node) {
@@ -351,6 +351,22 @@ function applyLayer(node, parent, isUi = false) {
   const ui = layers && layers.UI_2D || 1 << 25;
   if (parent && parent !== getScene() && Number.isInteger(parent.layer)) node.layer = parent.layer;
   else if (isUi) node.layer = ui;
+}
+
+// UI needs a camera that the Canvas knows. Same values as the Canvas that Creator 3.x adds from its menu.
+function addCanvasCamera(canvasNode, canvas) {
+  const node = new Node('Camera');
+  node.parent = canvasNode;
+  applyLayer(node, canvasNode, true);
+  node.setPosition(0, 0, 1000);
+  const camera = getOrAddComponent(node, Camera);
+  camera.projection = 0;
+  camera.near = 1;
+  camera.far = 2000;
+  camera.clearFlags = 6;
+  camera.visibility = 41943040;
+  camera.priority = 1073741824;
+  canvas.cameraComponent = camera;
 }
 
 function getCceSerializer() {
@@ -1343,6 +1359,7 @@ const sceneMethods = {
     if (IS_COCOS_2X && cc.size) {
       canvas.designResolution = cc.size(width, height);
     }
+    if (!IS_COCOS_2X) addCanvasCamera(node, canvas);
 
     return {
       created: true,

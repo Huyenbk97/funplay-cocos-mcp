@@ -448,7 +448,7 @@ Try a higher-level prompt in your AI client:
 - New projects use a project-derived port. The MCP Server dashboard shows the exact endpoint and supports pinning a fixed port.
 - If the configured port is busy, the server automatically falls back to the next available port and the panel/client config use the actual running port.
 - `GET /health` and `GET /tools` are read-only debug endpoints for quick local checks outside an MCP client.
-- The default `core` profile exposes 45 tools. Choose [Lite](#lite) for a smaller tool list, `full` for all 112 tools or `custom` to adjust categories and individual tools.
+- The default `core` profile exposes 46 tools. Choose [Lite](#lite) for a smaller tool list, `full` for all 112 tools or `custom` to adjust categories and individual tools.
 - The panel checks GitHub releases automatically and also supports manual checks.
 - One-click update downloads the GitHub Release zip, verifies `SHA256SUMS.txt`, backs up the current extension, replaces the package files, and reloads the extension when the Cocos package API supports it. If reload is unavailable, restart Cocos Creator after installation. Git worktree and symlink installs are intentionally left to manual `git pull` or package replacement.
 - **Install for All Projects** uses the same release and SHA256 verification flow, targets the active Creator version's managed global directory, then asks Creator to scan and register the package. It preserves an active project copy instead of switching packages underneath an open settings window; the global copy is enabled immediately when no project copy is active, or on the next project open otherwise.
@@ -489,7 +489,7 @@ Funplay MCP for Cocos follows the same design principles as Funplay MCP for Unit
 | Embedded server | Built-in HTTP MCP server | Built-in HTTP MCP server |
 | Primary execution tool | `execute_javascript` | `execute_code` |
 | Primary language | JavaScript in scene/editor contexts | C# in Unity editor/runtime contexts |
-| Default profile | `core` with 45 tools | `core` focused tool profile |
+| Default profile | `core` with 46 tools | `core` focused tool profile |
 | Full profile | 112 tools plus `custom` exposure | 79 tools |
 | Client setup | One-click config panel | One-click config window |
 
@@ -497,14 +497,14 @@ Funplay MCP for Cocos follows the same design principles as Funplay MCP for Unit
 
 The current package exposes four capability layers:
 
-- **Tools** — 45 tools in `core`, 3 entry points in [Lite](#lite), 112 tools in `full`, plus `custom` rules and saved tool profiles
+- **Tools** — 46 tools in `core`, 3 entry points in [Lite](#lite), 112 tools in `full`, plus `custom` rules and saved tool profiles
 - **Primary execution** — `execute_javascript` for scene/runtime and editor/browser automation
 - **Prompts** — `fix_script_errors`, `create_playable_prototype`, `scene_validation`, and `auto_wire_scene`, plus parameterized project workflows loaded from `mcp-prompts/*.md`. See [project isolation, Skills and workflow setup](docs/PROJECT_WORKFLOWS.md).
 - **Resources** — project context, scene summaries, current selection, script diagnostics, asset selection, logs, and MCP interaction history
 
 For the generated tool reference, including categories, profiles, and read/mutation hints, see [docs/TOOLS.md](./docs/TOOLS.md).
 
-The default `core` set includes `execute_javascript`, `execute_scene_script`, `execute_editor_script`, `get_editor_state`, `get_tool_catalog`, `check_for_updates`, `get_selection`, `list_project_instructions`, `read_project_instruction`, `set_selection`, `get_project_info`, `get_build_config`, `build_project`, `get_build_status`, `check_playable_build`, `save_build_config`, `get_preview_mode`, `create_scene`, `get_scene_info`, `get_hierarchy`, `run_scene_batch`, `list_scenes`, `open_scene`, `inspect_prefab`, `validate_prefab_references`, `inspect_prefab_instance`, `list_assets`, `inspect_asset`, `inspect_asset_dependencies`, `validate_asset_dependencies`, `get_asset_size_report`, `open_asset`, `select_asset`, `run_script_diagnostics`, `get_recent_logs`, `search_project_logs`, `clear_logs`, `validate_scene`, `get_performance_snapshot`, `get_script_diagnostic_context`, `get_runtime_state`, `capture_editor_screenshot`, `capture_scene_screenshot`, `capture_preview_screenshot`, and `list_editor_windows`.
+The default `core` set includes `execute_javascript`, `execute_scene_script`, `execute_editor_script`, `get_editor_state`, `get_tool_catalog`, `check_for_updates`, `get_selection`, `list_project_instructions`, `read_project_instruction`, `set_selection`, `get_project_info`, `get_build_config`, `build_project`, `get_build_status`, `check_playable_build`, `save_build_config`, `get_preview_mode`, `save_current_scene`, `create_scene`, `get_scene_info`, `get_hierarchy`, `run_scene_batch`, `list_scenes`, `open_scene`, `inspect_prefab`, `validate_prefab_references`, `inspect_prefab_instance`, `list_assets`, `inspect_asset`, `inspect_asset_dependencies`, `validate_asset_dependencies`, `get_asset_size_report`, `open_asset`, `select_asset`, `run_script_diagnostics`, `get_recent_logs`, `search_project_logs`, `clear_logs`, `validate_scene`, `get_performance_snapshot`, `get_script_diagnostic_context`, `get_runtime_state`, `capture_editor_screenshot`, `capture_scene_screenshot`, `capture_preview_screenshot`, and `list_editor_windows`.
 
 ### Lite
 

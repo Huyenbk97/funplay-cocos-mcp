@@ -51,7 +51,14 @@ test('new 3.x nodes take the layer that their camera draws', async (t) => {
   await methods.createNode({ name: 'Panel', parentPath: 'Canvas' });
 
   const [canvas, loose, enemy] = root.children;
-  const [button, panel] = canvas.children;
-  assert.deepEqual([canvas, button, button.children[0], loose, panel].map((node) => node.layer), [UI_2D, UI_2D, UI_2D, UI_2D, UI_2D]);
+  const [camera, button, panel] = canvas.children;
+  assert.deepEqual([canvas, camera, button, button.children[0], loose, panel].map((node) => node.layer), [UI_2D, UI_2D, UI_2D, UI_2D, UI_2D, UI_2D]);
   assert.equal(enemy.layer, DEFAULT);
+  assert.equal(canvas.getComponent(global.cc.Canvas).cameraComponent.node, camera);
+
+  const helper = new global.cc.Node('Editor Scene Background');
+  helper._objFlags = 1 << 10;
+  helper.parent = root;
+  const { nodes } = await methods.getHierarchy({ includeTransform: false });
+  assert.deepEqual(nodes.map((node) => node.name), ['Canvas', 'Loose', 'Enemy']);
 });
