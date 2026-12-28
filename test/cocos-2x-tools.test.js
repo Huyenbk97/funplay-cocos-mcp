@@ -329,3 +329,26 @@ test('2.x nodes can be created under a parent given by uuid', async (t) => {
   assert.deepEqual([first.children.length, second.children[0].uuid], [0, label.uuid]);
   await assert.rejects(methods.createNode({ name: 'X', parentUuid: 'gone' }), /Parent not found: gone/);
 });
+
+test('2.x builder reports a held build and lets go of a dropped one', async (t) => {
+  const projectPath = fs.mkdtempSync(path.join(os.tmpdir(), 'funplay-2x-held-'));
+  const previous = global.Editor;
+  const state = { state: 'idle' };
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  t.after(() => { global.Editor = previous; fs.rmSync(projectPath, { recursive: true, force: true }); });
+  global.Editor = { Builder: { build() { state.state = 'start'; } } };
+  const builder = createCocosBuilder2x({ requestEditorMessage: async (channel, method) => ({
+    'query-current-state': { ...state }, 'query-dirty': false,
+    'query-build-options': { platform: 'web-mobile', buildPath: 'build', startScene: 's1', excludeScenes: [] },
+    'query-assets': [{ uuid: 's1', url: 'db://assets/V1.fire' }],
+  }[method]) });
+
+  await builder.build(projectPath, {});
+  assert.equal((await builder.getStatus()).result.stalled, false);
+  now += 61 * 1000;
+  assert.match((await builder.getStatus()).summary, /build plugin/);
+  state.state = 'idle';
+  assert.equal((await builder.getStatus()).result.lastBuild.state, 'unknown');
+  assert.equal((await builder.build(projectPath, {})).state, 'building');
+});

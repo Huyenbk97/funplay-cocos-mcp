@@ -1860,7 +1860,11 @@ if (scene2x) {
     sceneMethods[methodName] = scene2x.withUndo(methodName, handler);
   }
 }
-exports.methods = sceneMethods;
+// Creator 2.4 registers every enumerable export as a message and stops at the first one that is not a
+// function, so there `methods` has to stay hidden.
+Object.defineProperty(exports, 'methods', {
+  value: sceneMethods, enumerable: !IS_COCOS_2X, configurable: true, writable: true,
+});
 for (const [methodName, handler] of Object.entries(sceneMethods)) {
   exports[methodName] = function (event, payload) {
     if (!event || typeof event.reply !== 'function') {

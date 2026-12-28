@@ -28,6 +28,8 @@ This project follows a simple changelog format inspired by [Keep a Changelog](ht
 
 - Cocos Creator 2.4.x: `list_scenes`, `list_prefabs` and `find_nodes` by component returned nothing; cameras and animation clips were empty; `run_script_diagnostics` did not find the compiler; colors, assets and node references could not be set; prefab creation and prefab instances failed verification; a scene tool that failed ran a second time.
 - Cocos Creator 3.x: nodes made by `create_node`, `create_label`, `create_button`, `create_sprite` and `create_canvas` take the layer of their parent, or `UI_2D` for UI, so the UI camera draws them.
+- Cocos Creator 2.4.x: scene tools reach the Scene panel through its own messages, so the console no longer shows "message not found" for every call.
+- Cocos Creator 2.4.x: `get_build_status` says when a build plugin holds a build at its first step, and a build that Creator dropped no longer blocks the next one.
 - `set_node_transform` with a partial vector no longer resets the other axes, and a scale of 0 is no longer replaced with 1.
 - `run_script_diagnostics` no longer reports success when the compiler cannot start, is killed, or exceeds the output limit. It stops after three minutes.
 - Built-in Skills checked out with Windows line endings are no longer reported as locally modified.
