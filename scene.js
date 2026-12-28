@@ -336,6 +336,23 @@ function findNode(input) {
   return findNodeByUuid(input.uuid) || findNodeByPath(input.path) || findNodeByName(input.name);
 }
 
+function resolveParent(options) {
+  if (!options.parentUuid && !options.parentPath) return getScene();
+  const parent = options.parentUuid ? findNodeByUuid(options.parentUuid) : findNodeByPath(options.parentPath);
+  if (!parent) throw new Error(`Parent not found: ${options.parentUuid || options.parentPath}`);
+  return parent;
+}
+
+// A 3.x camera draws only the layers it is set to see, and a new node starts on DEFAULT.
+// Follow the parent, or use UI_2D for UI that has no parent node to follow.
+function applyLayer(node, parent, isUi = false) {
+  if (IS_COCOS_2X) return;
+  const layers = cc.Layers && cc.Layers.Enum;
+  const ui = layers && layers.UI_2D || 1 << 25;
+  if (parent && parent !== getScene() && Number.isInteger(parent.layer)) node.layer = parent.layer;
+  else if (isUi) node.layer = ui;
+}
+
 function getCceSerializer() {
   const cceGlobal = typeof globalThis !== 'undefined' ? globalThis.cce : undefined;
   const serializer = cceGlobal && cceGlobal.Utils && cceGlobal.Utils.serialize;
@@ -930,13 +947,11 @@ const sceneMethods = {
       throw new Error('name is required.');
     }
 
-    const parent = options.parentPath ? findNodeByPath(options.parentPath) : getScene();
-    if (!parent) {
-      throw new Error(`Parent not found: ${options.parentPath}`);
-    }
+    const parent = resolveParent(options);
 
     const node = new Node(name);
     node.parent = parent;
+    applyLayer(node, parent);
 
     if (options.position) {
       node.setPosition(...mergeAxes(options.position, getNodePosition(node)));
@@ -1154,10 +1169,7 @@ const sceneMethods = {
       throw new Error('prefabUuid is required.');
     }
 
-    const parent = options.parentPath ? findNodeByPath(options.parentPath) : getScene();
-    if (!parent) {
-      throw new Error(`Parent not found: ${options.parentPath}`);
-    }
+    const parent = resolveParent(options);
 
     const asset = await loadAssetByUuid(prefabUuid);
     if (!(asset instanceof Prefab)) {
@@ -1312,10 +1324,7 @@ const sceneMethods = {
   },
 
   async createCanvas(options = {}) {
-    const parent = options.parentPath ? findNodeByPath(options.parentPath) : getScene();
-    if (!parent) {
-      throw new Error(`Parent not found: ${options.parentPath}`);
-    }
+    const parent = resolveParent(options);
 
     if (scene2x) {
       const nodes = [];
@@ -1325,6 +1334,7 @@ const sceneMethods = {
 
     const node = new Node(options.name || 'Canvas');
     node.parent = parent;
+    applyLayer(node, parent, true);
     configureNodeBasics(node, options);
     const canvas = getOrAddComponent(node, Canvas);
     const width = Number.isFinite(options.width) ? options.width : 1280;
@@ -1344,13 +1354,11 @@ const sceneMethods = {
   },
 
   async createLabel(options = {}) {
-    const parent = options.parentPath ? findNodeByPath(options.parentPath) : getScene();
-    if (!parent) {
-      throw new Error(`Parent not found: ${options.parentPath}`);
-    }
+    const parent = resolveParent(options);
 
     const node = new Node(options.name || 'Label');
     node.parent = parent;
+    applyLayer(node, parent, true);
     configureNodeBasics(node, options);
     configureUITransform(node, options);
     const label = getOrAddComponent(node, Label);
@@ -1368,13 +1376,11 @@ const sceneMethods = {
   },
 
   async createButton(options = {}) {
-    const parent = options.parentPath ? findNodeByPath(options.parentPath) : getScene();
-    if (!parent) {
-      throw new Error(`Parent not found: ${options.parentPath}`);
-    }
+    const parent = resolveParent(options);
 
     const node = new Node(options.name || 'Button');
     node.parent = parent;
+    applyLayer(node, parent, true);
     configureNodeBasics(node, options);
     configureUITransform(node, {
       ...options,
@@ -1392,6 +1398,7 @@ const sceneMethods = {
 
     const labelNode = new Node(options.labelName || 'Label');
     labelNode.parent = node;
+    applyLayer(labelNode, node, true);
     configureUITransform(labelNode, {
       width: Number.isFinite(options.width) ? options.width : 180,
       height: Number.isFinite(options.height) ? options.height : 64,
@@ -1412,13 +1419,11 @@ const sceneMethods = {
   },
 
   async createSprite(options = {}) {
-    const parent = options.parentPath ? findNodeByPath(options.parentPath) : getScene();
-    if (!parent) {
-      throw new Error(`Parent not found: ${options.parentPath}`);
-    }
+    const parent = resolveParent(options);
 
     const node = new Node(options.name || 'Sprite');
     node.parent = parent;
+    applyLayer(node, parent, true);
     configureNodeBasics(node, options);
     configureUITransform(node, options);
     const sprite = getOrAddComponent(node, Sprite);
@@ -1458,10 +1463,7 @@ const sceneMethods = {
   },
 
   async createCamera(options = {}) {
-    const parent = options.parentPath ? findNodeByPath(options.parentPath) : getScene();
-    if (!parent) {
-      throw new Error(`Parent not found: ${options.parentPath}`);
-    }
+    const parent = resolveParent(options);
 
     const node = new Node(options.name || 'Camera');
     node.parent = parent;

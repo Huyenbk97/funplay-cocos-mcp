@@ -320,3 +320,12 @@ test('2.x diagnostics, logs, tools and Skills match the host', (t) => {
   assert.equal(skills.includes('cocos-gameplay-scripting'), false);
   assert.equal(skills.includes('cocos-mcp-workflow'), true);
 });
+
+test('2.x nodes can be created under a parent given by uuid', async (t) => {
+  const { cc, canvas, methods } = loadScene(t);
+  const first = new cc.Node('Row'); first.parent = canvas;
+  const second = new cc.Node('Row'); second.parent = canvas;
+  const label = await methods.createLabel({ name: 'Text', parentUuid: second.uuid });
+  assert.deepEqual([first.children.length, second.children[0].uuid], [0, label.uuid]);
+  await assert.rejects(methods.createNode({ name: 'X', parentUuid: 'gone' }), /Parent not found: gone/);
+});

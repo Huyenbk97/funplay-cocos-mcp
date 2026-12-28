@@ -44,12 +44,12 @@ test('Lite advertises just the entry points over HTTP and MCP, leaving all previ
   const url = 'http://127.0.0.1:' + server.getPort() + '/mcp/project/game/tools';
   assert.deepEqual((await (await fetch(url)).json()).tools, result.tools);
   const catalog = (await (await fetch(url + '?catalog=1')).json()).tools;
-  assert.equal(catalog.length, 109);
-  assert.equal(catalog.filter(t => t.enabled).length, 42);
+  assert.equal(catalog.length, 112);
+  assert.equal(catalog.filter(t => t.enabled).length, 45);
   for (const profile of ['core', 'custom', 'full']) {
     config.toolProfile = profile;
     const tools = registry.listTools();
-    assert.equal(tools.length, profile === 'full' ? 109 : 42);
+    assert.equal(tools.length, profile === 'full' ? 112 : 45);
     assert.ok(!tools.some(tool => ['search_tools', 'call_tool'].includes(tool.name)));
     await assert.rejects(registry.callTool('call_tool', { name: 'get_scene_info' }), /Unknown tool/);
   }

@@ -8,6 +8,9 @@ This project follows a simple changelog format inspired by [Keep a Changelog](ht
 
 ### Added
 
+- `run_scene_batch` runs up to 100 scene edits in one call. Operations can refer to nodes made earlier in the batch, all of them are checked before the first one runs, and an error removes the nodes that the batch created.
+- `check_playable_build` checks finished playable ad packages against the rules of 11 ad networks: size, file count, external and missing files, store call, SDK tag, `config.json` and store links.
+- `get_asset_size_report` lists the heaviest assets that get built, bundled files without a visible use, and unused files.
 - Three built-in Skills: `funplay-cocos-gameplay-scripting`, `funplay-cocos-performance` and `funplay-cocos-playable-ads`. Install them from Project Skills, **Configure + Skills**, or `create_cocos_mcp_project_skill` with the new `template` argument.
 - `get_scene_info` and `get_hierarchy` accept `includeTransform: false` for a smaller result.
 - Cocos Creator 2.4.x: a `funplay-cocos-2x-development` Skill, and only the Skills that match the running editor are offered.
@@ -24,6 +27,7 @@ This project follows a simple changelog format inspired by [Keep a Changelog](ht
 ### Fixed
 
 - Cocos Creator 2.4.x: `list_scenes`, `list_prefabs` and `find_nodes` by component returned nothing; cameras and animation clips were empty; `run_script_diagnostics` did not find the compiler; colors, assets and node references could not be set; prefab creation and prefab instances failed verification; a scene tool that failed ran a second time.
+- Cocos Creator 3.x: nodes made by `create_node`, `create_label`, `create_button`, `create_sprite` and `create_canvas` take the layer of their parent, or `UI_2D` for UI, so the UI camera draws them.
 - `set_node_transform` with a partial vector no longer resets the other axes, and a scale of 0 is no longer replaced with 1.
 - `run_script_diagnostics` no longer reports success when the compiler cannot start, is killed, or exceeds the output limit. It stops after three minutes.
 - Built-in Skills checked out with Windows line endings are no longer reported as locally modified.
